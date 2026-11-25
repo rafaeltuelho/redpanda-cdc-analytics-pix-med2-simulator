@@ -2,9 +2,9 @@
 
 ## The scenario
 
-**The rule.** Since 2 February 2026, every institution that offers Pix (banks, fintechs, payment institutions, PSPs) must adopt MED 2.0, the new version of the Central Bank's Special Return Mechanism (Mecanismo Especial de Devolução), created by Resolução BCB nº 493/2025.
+**The rule.** Since 2 February 2026, every institution that offers Pix (banks, fintechs, payment institutions: payment service providers, or PSPs, from *prestadores de serviços de pagamento*) must adopt MED 2.0, the new version of MED (*Mecanismo Especial de Devolução*, the Special Return Mechanism) of the Banco Central do Brasil (BCB), created by Resolução BCB nº 493/2025.
 - Adoption was optional from 23 November 2025. BCB waived penalty proceedings for not implementing it until 10 May 2026 (Voto 7/2026–BCB).
-- MED already allowed blocking and returning funds when there is well-founded suspicion of fraud (fake support agents, tampered QR codes, nonexistent sellers), but only at the first receiving account.
+- MED already allowed blocking and returning funds when there is well-founded suspicion of fraud (fake support agents, tampered QR (quick response) codes, nonexistent sellers), but only at the first receiving account.
 - MED 2.0 adds tracing money across multiple transfers, even when it's split across many accounts in a row, which is common in fraud schemes.
 - Deadlines: each receiving institution has up to 7 days to analyse the infraction notification; the victim's institution then has 72 hours to start refunds; each receiving institution has 6 hours to execute its refund, and refunds go out one at a time.
 - Pix stays instant and, as a rule, irreversible; MED applies only on well-founded suspicion of fraud (or an operational failure).
@@ -14,7 +14,7 @@
 
 ## Why each piece is needed
 
-**CDC (Redpanda Connect `postgres_cdc`)**
+**CDC, change data capture (Redpanda Connect `postgres_cdc`)**
 - The ledger is the source of truth and can't take heavy analytic queries during business hours.
 - CDC also catches what happens *after* the report, like a block being placed or a balance moving.
 
@@ -32,7 +32,7 @@ Tracing funds means following a chain of transfers, hop by hop, until the money 
 ## Realism notes
 
 **Ledger technology.** Relational databases are common for bank ledgers, but Postgres as a large bank's core ledger is less common.
-- Large traditional banks (Itaú, Bradesco, Banco do Brasil): mainframe cores, often IBM Db2 (relational), plus older stores like IMS and VSAM.
+- Large traditional banks (Itaú, Bradesco, Banco do Brasil): mainframe cores, often IBM Db2 (relational), plus older stores like IMS (Information Management System) and VSAM (Virtual Storage Access Method).
 - Packaged core-banking software: usually Oracle, SQL Server or Db2.
 - Digital banks: varies (Nubank is known for Datomic; others use Postgres or distributed databases).
 - Fintechs and payment institutions: Postgres and MySQL are very common.
@@ -86,9 +86,9 @@ Each hop is a pair of rows in two databases, linked by the end-to-end ID.
 **What's public:** the Central Bank's open data portal has a "Pix fraud statistics (MED)" resource.
 - Volumes and amounts of Pix transactions contested through MED for suspected fraud.
 - Published 30 days after each month ends.
-- API (Olinda OData) in JSON, XML or CSV, under the Open Data Commons Open Database License (ODbL).
+- API (application programming interface, Olinda OData: Open Data Protocol) in JSON (JavaScript Object Notation), XML (Extensible Markup Language) or CSV (comma-separated values), under the Open Data Commons Open Database License (ODbL).
 
-**The catch:** only monthly totals. Individual Pix transfers are protected by banking secrecy and LGPD, so there's no public transaction-level data.
+**The catch:** only monthly totals. Individual Pix transfers are protected by banking secrecy and the LGPD (*Lei Geral de Proteção de Dados*, Brazil's general data protection law), so there's no public transaction-level data.
 
 **What you'd invent:** accounts, transfers and fraud chains (money split across several accounts in a row). Use the official totals to keep volumes and amounts realistic.
 

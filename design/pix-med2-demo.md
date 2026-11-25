@@ -1,10 +1,10 @@
 # Pix MED 2.0 funds recovery: demo design (v0.2)
 
-Status: draft for review. Sources: [ideas/03-br-pix-med2.md](../ideas/03-br-pix-med2.md) and the BCB deck [MED_2-0_Circuito_Pix-Dia_1.pdf](../ideas/MED_2-0_Circuito_Pix-Dia_1.pdf) (Circuito Pix, 14 Oct 2025). UI mockup: [pix-med2-ui-mockup.html](pix-med2-ui-mockup.html). Acronyms and terms: [§12 Glossary](#12-glossary).
+Status: draft for review. Sources: [ideas/03-br-pix-med2.md](../ideas/03-br-pix-med2.md) and the Banco Central do Brasil (BCB) deck [MED_2-0_Circuito_Pix-Dia_1.pdf](../ideas/MED_2-0_Circuito_Pix-Dia_1.pdf) (Circuito Pix, 14 Oct 2025). User interface (UI) mockup: [pix-med2-ui-mockup.html](pix-med2-ui-mockup.html). Acronyms and terms: [§12 Glossary](#12-glossary).
 
 ## 1. The pitch
 
-In 2025, MED recovered on average **9.3% of the contested amount** (BCB). The reason: MED 1.0 could only block and return funds at the **first** receiving account, and scam money is spread across mule accounts within minutes. MED 2.0 traces the money beyond the first account.
+In 2025, MED (*Mecanismo Especial de Devolução*, the Pix Special Return Mechanism) recovered on average **9.3% of the contested amount** (BCB). The reason: MED 1.0 could only block and return funds at the **first** receiving account, and scam money is spread across mule accounts within minutes. MED 2.0 traces the money beyond the first account.
 
 The demo: a victim at **Banco Aurora** sends R$5,000 to a fake seller. Within minutes it spreads across mule accounts at **Fintech Vento**, **Banco Cerrado** and back into Aurora. Aurora opens a funds recovery. The console traces the money hop by hop across the three institutions, ranks which transfers to block using 90 days of history, sends infraction notifications to each bank, and processes refunds in sequence.
 
@@ -18,14 +18,14 @@ The punchline on screen: **MED 1.0 would have recovered R$250 (5%). MED 2.0 reco
 
 ## 2. How MED 2.0 actually works (from the BCB deck)
 
-The payer's PSP opens a **Funds Recovery** (Recuperação de Valores) in DICT on the **root transaction**. Then:
+The payer's PSP (payment service provider, from *prestador de serviços de pagamento*: the bank or fintech that holds the account) opens a **Funds Recovery** (Recuperação de Valores) in the DICT (*Diretório de Identificadores de Contas Transacionais*, BCB's directory of Pix keys and accounts, which also runs MED) on the **root transaction**. Then:
 
 | # | Stage | What happens | Our demo |
 |---|---|---|---|
 | 1 | Instauração | Payer PSP opens the recovery on the root transaction | Victim reports in Aurora; row in Aurora's `funds_recoveries` |
-| 2 | Rastreio (trace) | DICT, with GRAF, traces transactions from the root using parameters **MinTransactionAmount**, **MaxTransactions**, **HopWindow** (time between money in and money out of an account), **MaxHops** | Trace engine runs one Redpanda SQL query per hop with the same four parameters |
+| 2 | Rastreio (trace) | DICT, with GRAF (the BCB tracing component; the decks don't publish what the acronym stands for), traces transactions from the root using parameters **MinTransactionAmount**, **MaxTransactions**, **HopWindow** (time between money in and money out of an account), **MaxHops** | Trace engine runs one Redpanda SQL query per hop with the same four parameters |
 | 3 | Priorização | An algorithm picks which traced transactions get an infraction notification (NI). Not all do. | Our scoring uses Iceberg history (account age, inbound pattern, prior MED marks) |
-| 4 | Bloqueio | NIs go to the receiving PSPs, which block the balance. NIs leaving a node are capped at the amount requested for blocking at that node. | Rows in each bank's `infraction_reports`; the bank blocks `min(balance, amount)`; CDC brings it back |
+| 4 | Bloqueio | NIs go to the receiving PSPs, which block the balance. NIs leaving a node are capped at the amount requested for blocking at that node. | Rows in each bank's `infraction_reports`; the bank blocks `min(balance, amount)`; CDC (change data capture) brings it back |
 | 5 | Análise | Receiving PSPs accept or reject each NI within **up to 7 days** | Each bank "analyst" accepts (presenter can reject one) |
 | 6 | Consequences | Every accepted NI marks the receiver as a fraudster in DICT, but **only branches connected to the root** can be refunded | Rejecting one NI disconnects everything downstream of it |
 | 7 | Devolução | Payer PSP has up to **72 h** to start refunds once a continuous path of accepted NIs exists. DICT sends refund requests **sequentially**: first to the root's receiver, then in priority order, each capped at the amount still owed. | Refund ledger entries at each bank (debit the mule, credit the victim), arriving via CDC; recovered counter climbs |
@@ -33,13 +33,13 @@ The payer's PSP opens a **Funds Recovery** (Recuperação de Valores) in DICT on
 
 The deck describes two modes. **AUTOMATED:** DICT traces, prioritizes and sends NIs in one step. **INTERACTIVE:** the payer PSP can request several traces with different parameters and use its **own prioritization algorithm** before NIs go out. The demo runs INTERACTIVE: the presenter changes parameters and re-runs the trace live, which shows off ad hoc SQL over live + historical data.
 
-Corrections to the idea doc: the 7 days is the receiving PSPs' analysis window, not a deadline to complete returns; refunds from mules after the root are new Pix payments from the mule's PSP to the victim (PACS.008), not reversals.
+Two points that are easy to get wrong: the 7 days is the receiving PSPs' analysis window, not a deadline to complete returns; refunds from mules after the root are new Pix payments from the mule's PSP to the victim (an ISO 20022 pacs.008 message, from the *payments clearing and settlement* message family), not reversals.
 
 ## 3. Scope decisions (to keep it simple)
 
 1. **Framing: we play DICT/GRAF.** Redpanda SQL is the tracing layer the Central Bank coordinates across institutions. We say this out loud. A "one bank's view" variant comes later.
 2. **Three institutions, one Postgres instance, three databases** (`aurora`, `vento`, `cerrado`), same schema. Each database gets its own CDC pipeline: one template, three deployments.
-3. **Two shared topics.** Each pipeline normalizes into `pix_ledger` and `med_events` and stamps the institution's ISPB. No `UNION` views in SQL, and it fits the coordinator framing.
+3. **Two shared topics.** Each pipeline normalizes into `pix_ledger` and `med_events` and stamps the institution's ISPB (*Identificador do Sistema de Pagamentos Brasileiro*, the 8-digit institution code). No `UNION` views in SQL, and it fits the coordinator framing.
 4. **Amounts as integer centavos** (`BIGINT`) end to end.
 5. **Balances are derived** in SQL from the ledger. No balance UPDATE stream.
 6. **Redpanda SQL is read-only, so all actions write to the banks' Postgres** (NIs, blocks, decisions, refunds). CDC carries them back. This closes the loop and is the strongest CDC moment.
@@ -175,11 +175,11 @@ What this shows in Connect: CDC, Bloblang normalization, lookup enrichment with 
 | `pix_ledger` | `end_to_end_id` (both legs in one partition) | on | short (for example 6 h) | The 90-day history lives only in Iceberg, so "history" in every query is genuinely Iceberg |
 | `med_events` | `recovery_id` | on | short | Recoveries and NIs; past fraud marks feed prioritization; audit trail |
 
-Iceberg partitioned by day of `occurred_at` / `updated_at`. REST catalog: AWS Glue (Redpanda SQL doesn't work with the `object_storage` catalog type).
+Iceberg partitioned by day of `occurred_at` / `updated_at`. REST (representational state transfer) catalog: AWS (Amazon Web Services) Glue (Redpanda SQL doesn't work with the `object_storage` catalog type).
 
 ## 5. The hard part: tracing without recursion
 
-**Finding:** Redpanda SQL supports only non-materialized CTEs (`WITH` is inlined) and no recursive views, so there's no `WITH RECURSIVE`. "Follow the money until it stops" can't be one statement.
+**Finding:** Redpanda SQL supports only non-materialized CTEs (common table expressions; `WITH` is inlined) and no recursive views, so there's no `WITH RECURSIVE`. "Follow the money until it stops" can't be one statement.
 
 **Approach: the recovery engine runs one query per hop, breadth-first.** Each round takes the frontier of tainted accounts and asks Redpanda SQL where their money went within `HopWindow`. This is also the best visual: every hop is a query in the inspector and the graph grows one ring at a time.
 
@@ -231,8 +231,8 @@ WHERE ispb = '33333333' AND account_id = 'CER-001982';
 ### 5.1 Rules (explainable on one slide)
 
 - **Trace parameters** (official names, editable in the UI): `MinTransactionAmount` R$50, `MaxTransactions` 20, `HopWindow` 6 h, `MaxHops` 5.
-- **Taint allocation, FIFO.** A tainted credit of R$X taints the account's next outgoing debits, oldest first, until R$X is used up.
-- **Prioritization score** (our own algorithm, allowed in INTERACTIVE mode): tainted amount × receiver risk. Risk rises with young accounts, many distinct senders in 90 days, KYC tier 1, prior MED marks; drops for long-lived business accounts with steady history.
+- **Taint allocation, FIFO (first in, first out).** A tainted credit of R$X taints the account's next outgoing debits, oldest first, until R$X is used up.
+- **Prioritization score** (our own algorithm, allowed in INTERACTIVE mode): tainted amount × receiver risk. Risk rises with young accounts, many distinct senders in 90 days, KYC (know your customer) tier 1, prior MED marks; drops for long-lived business accounts with steady history.
 - **NI cap per node:** NIs leaving a node never ask to block more than was requested at that node (BCB rule).
 - **Stop conditions:** no outgoing debits in `HopWindow` (money at rest), `CASH_OUT` (money gone), below `MinTransactionAmount`, `MaxHops`, or `MaxTransactions`.
 - **In flight:** a debit with no credit leg yet is a dashed edge, re-checked next round.
@@ -277,7 +277,7 @@ Dark operations-console look, presenter-friendly, two tabs. See the mockup (keys
 - **Bottom:** CDC event ticker, scoreboard (contested, blocked, recovered, MED 1.0 marker, analysis and refund timers).
 
 **Architecture tab** (the platform explanation)
-- Full-screen live diagram: three bank Postgres → three Connect pipelines (cdc → enrich → route) → `pix_ledger` / `med_events` → Iceberg (S3, Glue) and Redpanda SQL → console, with the write-back path (NIs, blocks, refunds) drawn back to the banks.
+- Full-screen live diagram: three bank Postgres → three Connect pipelines (cdc → enrich → route) → `pix_ledger` / `med_events` → Iceberg (Amazon S3, Simple Storage Service; AWS Glue) and Redpanda SQL → console, with the write-back path (NIs, blocks, refunds) drawn back to the banks.
 - Same events as the Recovery tab, so the presenter can switch mid-story and the particles match.
 - Component cards on the right highlight in sync with the active stage; CDC ticker below.
 
@@ -290,26 +290,26 @@ Dark operations-console look, presenter-friendly, two tabs. See the mockup (keys
 6. Análise: banks accept (optional reject).
 7. Devolução + Conclusão: sequential refunds land in Aurora's ledger; scoreboard shows 75% vs 5%.
 
-**Stack:** Python FastAPI (simulator, recovery engine, SSE to the browser; `psycopg` for both Postgres and Redpanda SQL) plus React + Vite + React Flow. One container. The ticker and counters also read from Redpanda SQL, so the whole UI reads through one SQL interface.
+**Stack:** Python FastAPI (simulator, recovery engine, SSE, server-sent events, to the browser; `psycopg` for both Postgres and Redpanda SQL) plus React + Vite + React Flow. One container. The ticker and counters also read from Redpanda SQL, so the whole UI reads through one SQL interface.
 
 ## 7. Data
 
-- **Synthetic, calibrated** with BCB's monthly MED statistics (Olinda OData) for fraud rate and average contested amount, scaled down.
+- **Synthetic, calibrated** with BCB's monthly MED statistics (Olinda, BCB's OData API; OData is the Open Data Protocol) for fraud rate and average contested amount, scaled down.
 - **Backfill:** 90 days of background traffic (about 200k transfers) with backdated `occurred_at`, through the normal CDC path, plus a few earlier recoveries so prior fraud marks exist in `med_events`.
 - **Live:** 5 to 20 transfers per second of noise, plus the scripted scam on demand.
 - **Deterministic seed** so the scam and planted history are identical every run.
 
 ## 8. Deployment
 
-Two profiles, same pipeline YAML and app code. Only env vars change.
+Two profiles, same pipeline YAML (YAML Ain't Markup Language) config and app code. Only env vars change.
 
 | Piece | Dev (laptop) | Demo (cloud) |
 |---|---|---|
-| Redpanda cluster + SQL | BYOC on AWS (shared by both profiles) | Same |
+| Redpanda cluster + SQL | BYOC (Bring Your Own Cloud) on AWS (shared by both profiles) | Same |
 | Iceberg catalog | AWS Glue REST | Same |
-| Postgres | Docker Compose, one container, three databases, `wal_level=logical` | RDS, one instance, three databases, `rds.logical_replication = 1`, reachable from the BYOC VPC |
+| Postgres | Docker Compose, one container, three databases, `wal_level=logical` | Amazon RDS (Relational Database Service), one instance, three databases, `rds.logical_replication = 1`, reachable from the BYOC VPC (virtual private cloud) |
 | Connect pipelines | `rpk connect run` × 3 (needs an enterprise license locally for `postgres_cdc`) | Redpanda Cloud managed pipelines × 3, secrets in the Cloud secret store |
-| Demo app | Docker Compose next to Postgres | Laptop pointing at RDS, or a small ECS service |
+| Demo app | Docker Compose next to Postgres | Laptop pointing at RDS, or a small Amazon ECS (Elastic Container Service) service |
 
 Rules that keep the move painless:
 - All connection details come from env vars (`PG_DSN`, `BANK_CODE`, `BANK_ISPB`, `BANK_NAME`, broker and Schema Registry settings). No profile-specific YAML.
@@ -321,9 +321,9 @@ Rules that keep the move painless:
 
 | Milestone | Outcome | Learn / write up |
 |---|---|---|
-| M1 Source + CDC | Three DBs, simulator, three pipelines into `pix_ledger` and `med_events` | CDC envelope, slots, enrichment cache |
+| M1 Source + CDC | Three databases, simulator, three pipelines into `pix_ledger` and `med_events` | CDC envelope, slots, enrichment cache |
 | M2 Iceberg + SQL | Iceberg on, 90-day backfill, tables mapped, trace queries in `psql` | Iceberg lag, schema mapping, live + history in one query |
-| M3 Recovery engine | Trace, prioritize, NI, analysis, refunds as an API | The recursion bump, allocation and connected-branch rules |
+| M3 Recovery engine | Trace, prioritize, NI, analysis, refunds as an API (application programming interface) | The recursion bump, allocation and connected-branch rules |
 | M4 Web UI | The console with the seven steps | |
 | M5 Bumps on stage | Pipeline stop/restart, in-flight edges, NI rejection | Partial chains and recovery |
 
@@ -342,7 +342,7 @@ Rules that keep the move painless:
 - **AUTOMATED mode:** one click runs trace, prioritization and NIs in a single step.
 - **Continuous monitoring in Connect:** a Connect pipeline with a taint cache could flag new inbound funds to a blocked or marked account as they arrive. The Guia MED says a receiving PSP must block new credits during the analysis period, up to the requested amount, so this has a regulatory hook. (BCB is retiring the `MonitorAccount` field; DICT now always sends `false`.)
 - **Open format proof:** query the same Iceberg tables from DuckDB or Athena as the regulator's audit.
-- **Kafka Streams (optional, v2):** a small Streams app that keeps per-account velocity features (inbound count, distinct senders, money-in to money-out time) in a state store and writes `mule_signals` to an Iceberg-enabled topic. Proves Kafka API compatibility and adds real-time mule scoring before a case is opened. Kept out of v1 because it adds a JVM service and a fourth technology to explain.
+- **Kafka Streams (optional, v2):** a small Streams app that keeps per-account velocity features (inbound count, distinct senders, money-in to money-out time) in a state store and writes `mule_signals` to an Iceberg-enabled topic. Proves Kafka API compatibility and adds real-time mule scoring before a case is opened. Kept out of v1 because it adds a JVM (Java virtual machine) service and a fourth technology to explain.
 
 ## 12. Glossary
 
@@ -397,7 +397,7 @@ The 7 days is the analysis window; the refund stage follows it.
 | **KYC** | Know Your Customer | Customer identification and due diligence. The demo's `kyc_tier` is a synthetic stand-in. |
 | **LGPD** | Lei Geral de Proteção de Dados (Lei nº 13.709/2018) | Brazil's general data protection law. With banking secrecy, the reason there's no public transaction-level Pix data. |
 
-### 12.3 DICT API fields, statuses and ISO 20022 messages
+### 12.3 DICT API fields, statuses and ISO 20022 messages (ISO: International Organization for Standardization)
 
 | Term | Meaning |
 |---|---|
@@ -427,14 +427,14 @@ The 7 days is the analysis window; the refund stage follows it.
 | **IN BCB** | Instrução Normativa: BCB normative instruction. Publishes new versions of the Pix manuals (for example IN 653, 654, 655 and 673 in 2025). |
 | **Manual Operacional do DICT** | Operating manual for the DICT, including the Funds Recovery fields (chapter 20). |
 | **Manual de Tempos do Pix** | Pix timing manual (for example the 6 h refund execution time). |
-| **Requisitos Mínimos para a Experiência do Usuário** | Minimum UX requirements, including how PSPs inform users about blocks and refunds. |
+| **Requisitos Mínimos para a Experiência do Usuário** | Minimum user experience (UX) requirements, including how PSPs inform users about blocks and refunds. |
 | **Guia MED** | BCB implementation guide for Pix refunds, focused on MED. Main source for this glossary. |
 | **Fórum Pix** | Consultative forum where BCB and market participants discuss Pix rules. Its discussions aren't final decisions. |
 | **GE-Seg** | Grupo Estratégico de Segurança do Pix: Fórum Pix's security group, coordinated by BCB with FEBRABAN as secretariat, that develops anti-fraud guidelines. |
 | **FEBRABAN** | Federação Brasileira de Bancos, the Brazilian banks' federation. |
-| **Circuito Pix** | BCB briefing sessions for Pix participants. MED 2.0 was presented on 14 Oct 2025 (Dia 1, business rules) and 15 Oct 2025 (Dia 2, IT and API). |
+| **Circuito Pix** | BCB briefing sessions for Pix participants. MED 2.0 was presented on 14 Oct 2025 (Dia 1, business rules) and 15 Oct 2025 (Dia 2, information technology and API). |
 | **Olinda** | BCB's OData API platform behind the open-data portal (dadosabertos.bcb.gov.br), where the MED fraud statistics are published. |
-| **OData** | Open Data Protocol, a REST-based standard for querying data over HTTP (JSON, XML). |
+| **OData** | Open Data Protocol, a REST-based standard for querying data over HTTP (Hypertext Transfer Protocol) in JSON (JavaScript Object Notation) or XML (Extensible Markup Language). |
 | **ODbL** | Open Data Commons Open Database License, the license of BCB open data. |
 
 ### 12.5 Platform and technical terms
@@ -451,10 +451,10 @@ The 7 days is the analysis window; the refund stage follows it.
 | **Iceberg / Iceberg-enabled topic** | Apache Iceberg is an open table format for data lakes (Parquet files plus metadata). An Iceberg-enabled topic makes Redpanda write the topic's data to an Iceberg table as well. |
 | **Parquet** | Columnar file format used by Iceberg. |
 | **REST catalog / AWS Glue** | An Iceberg catalog tracks tables and their metadata; Redpanda SQL needs a REST catalog, and AWS Glue offers one. |
-| **Redpanda SQL** | PostgreSQL-compatible, read-only OLAP engine in Redpanda BYOC that queries topics and their Iceberg history in one statement. |
-| **BYOC** | Bring Your Own Cloud: Redpanda Cloud running inside the customer's AWS or GCP account. |
+| **Redpanda SQL** | PostgreSQL-compatible, read-only OLAP (online analytical processing) engine in Redpanda BYOC that queries topics and their Iceberg history in one statement. |
+| **BYOC** | Bring Your Own Cloud: Redpanda Cloud running inside the customer's AWS or GCP (Google Cloud Platform) account. |
 | **OLAP** | Online analytical processing: engines tuned for scans and aggregations. |
-| **pg wire** | The PostgreSQL wire protocol; any Postgres client (`psql`, `psycopg`, JDBC) can talk to Redpanda SQL. |
+| **pg wire** | The PostgreSQL wire protocol; any Postgres client (`psql`, `psycopg`, JDBC: Java Database Connectivity) can talk to Redpanda SQL. |
 | **CTE / recursive CTE** | Common Table Expression (`WITH …`). Redpanda SQL supports only non-recursive ones, so the trace runs one query per hop. |
 | **BFS** | Breadth-first search: expanding the graph one hop at a time. |
 | **FIFO allocation** | First in, first out: taint follows the oldest outgoing debits first. |
