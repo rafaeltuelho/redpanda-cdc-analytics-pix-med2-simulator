@@ -179,9 +179,9 @@ Iceberg partitioned by day of `occurred_at` / `updated_at`. REST (representation
 
 ## 5. The hard part: tracing without recursion
 
-**Finding:** Redpanda SQL supports only non-materialized CTEs (common table expressions; `WITH` is inlined) and no recursive views, so there's no `WITH RECURSIVE`. "Follow the money until it stops" can't be one statement.
+**What the docs say (not yet tested):** the [WITH clause reference](https://docs.redpanda.com/cloud-data-platform/reference/sql/sql-clauses/with/) says Redpanda SQL "only supports non-materialized CTEs" (common table expressions; each `WITH` is inlined into the query), and its syntax has no `RECURSIVE` keyword. The [CREATE VIEW limitations](https://docs.redpanda.com/cloud-data-platform/reference/sql/sql-statements/create-view/#limitations) say recursive views aren't supported. Neither page, nor the [Redpanda SQL vs PostgreSQL](https://docs.redpanda.com/cloud-data-platform/sql/get-started/redpanda-sql-vs-postgresql/) page, states outright that `WITH RECURSIVE` is unsupported. So we assume "follow the money until it stops" can't be one statement, and confirm it on a live cluster first thing in M2 (§10, question 1).
 
-**Approach: the recovery engine runs one query per hop, breadth-first.** Each round takes the frontier of tainted accounts and asks Redpanda SQL where their money went within `HopWindow`. This is also the best visual: every hop is a query in the inspector and the graph grows one ring at a time.
+**Approach: the recovery engine runs one query per hop, breadth-first.** This works whether or not recursion turns out to be supported. Each round takes the frontier of tainted accounts and asks Redpanda SQL where their money went within `HopWindow`. This is also the best visual: every hop is a query in the inspector and the graph grows one ring at a time.
 
 ```sql
 -- Trace round N: outgoing transfers from frontier accounts, matched to the credit leg
@@ -329,12 +329,13 @@ Rules that keep the move painless:
 
 ## 10. Open questions to verify early (M2)
 
-1. Can Redpanda SQL tell which rows came from the live topic vs Iceberg (system column or `EXPLAIN`)? Drives the "answered by" badge. Fallback: label by record age vs retention.
-2. Self-join of an Iceberg-enabled table on `end_to_end_id`: plan and latency at 200k+ rows.
-3. Does retention wait for Iceberg translation before deleting segments? (Expected yes.)
-4. Iceberg commit lag default and minimum.
-5. Best frontier filter: string-concat `IN (...)`, multi-column `IN`, or `OR` lists.
-6. Can the UI stop/start a Cloud pipeline through the API, or does the presenter use the Console?
+1. **`WITH RECURSIVE` on the live BYOC cluster.** Run a small recursive CTE (for example, walk `pix_ledger` from the root E2E ID for 3 hops) and record the result and Redpanda SQL version. If it fails, keep the hop-by-hop engine and write up the error as the "bump". If it works, keep hop-by-hop as the on-stage visual and show the single recursive query as the alternative, comparing latency and how each handles splits. Update §5 and the glossary either way.
+2. Can Redpanda SQL tell which rows came from the live topic vs Iceberg (system column or `EXPLAIN`)? Drives the "answered by" badge. Fallback: label by record age vs retention.
+3. Self-join of an Iceberg-enabled table on `end_to_end_id`: plan and latency at 200k+ rows.
+4. Does retention wait for Iceberg translation before deleting segments? (Expected yes.)
+5. Iceberg commit lag default and minimum.
+6. Best frontier filter: string-concat `IN (...)`, multi-column `IN`, or `OR` lists.
+7. Can the UI stop/start a Cloud pipeline through the API, or does the presenter use the Console?
 
 ## 11. Later variants
 
@@ -455,7 +456,7 @@ The 7 days is the analysis window; the refund stage follows it.
 | **BYOC** | Bring Your Own Cloud: Redpanda Cloud running inside the customer's AWS or GCP (Google Cloud Platform) account. |
 | **OLAP** | Online analytical processing: engines tuned for scans and aggregations. |
 | **pg wire** | The PostgreSQL wire protocol; any Postgres client (`psql`, `psycopg`, JDBC: Java Database Connectivity) can talk to Redpanda SQL. |
-| **CTE / recursive CTE** | Common Table Expression (`WITH …`). Redpanda SQL supports only non-recursive ones, so the trace runs one query per hop. |
+| **CTE / recursive CTE** | Common Table Expression (`WITH …`). Redpanda SQL docs describe only non-recursive, inlined CTEs; `WITH RECURSIVE` support is still to be tested on a live cluster (§10). The trace runs one query per hop either way. |
 | **BFS** | Breadth-first search: expanding the graph one hop at a time. |
 | **FIFO allocation** | First in, first out: taint follows the oldest outgoing debits first. |
 | **SSE** | Server-Sent Events: one-way stream from the backend to the browser. |
