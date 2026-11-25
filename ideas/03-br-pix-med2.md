@@ -2,11 +2,12 @@
 
 ## The scenario
 
-**The rule.** Since 2 February 2026, every institution that offers Pix (banks, fintechs, payment institutions, PSPs) must adopt MED 2.0, the new version of the Central Bank's Special Return Mechanism (Mecanismo Especial de Devolução).
-- MED already allowed blocking and returning funds when a user proves fraud (fake support agents, tampered QR codes, nonexistent sellers).
+**The rule.** Since 2 February 2026, every institution that offers Pix (banks, fintechs, payment institutions, PSPs) must adopt MED 2.0, the new version of the Central Bank's Special Return Mechanism (Mecanismo Especial de Devolução), created by Resolução BCB nº 493/2025.
+- Adoption was optional from 23 November 2025. BCB waived penalty proceedings for not implementing it until 10 May 2026 (Voto 7/2026–BCB).
+- MED already allowed blocking and returning funds when there is well-founded suspicion of fraud (fake support agents, tampered QR codes, nonexistent sellers), but only at the first receiving account.
 - MED 2.0 adds tracing money across multiple transfers, even when it's split across many accounts in a row, which is common in fraud schemes.
-- Returns must be completed within 7 days.
-- Pix stays instant and, as a rule, irreversible; MED applies only to proven fraud.
+- Deadlines: each receiving institution has up to 7 days to analyse the infraction notification; the victim's institution then has 72 hours to start refunds; each receiving institution has 6 hours to execute its refund, and refunds go out one at a time.
+- Pix stays instant and, as a rule, irreversible; MED applies only on well-founded suspicion of fraud (or an operational failure).
 
 **The fictional company.** A Brazilian digital bank whose core ledger runs on Postgres.
 - When a customer reports a scam, the fraud team needs to follow the money from the scammer's account to wherever it went next, and block what's left at each step.

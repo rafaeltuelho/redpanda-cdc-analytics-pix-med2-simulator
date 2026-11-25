@@ -362,7 +362,7 @@ Portuguese terms keep their original spelling; the English gloss comes after. De
 | Each receiving PSP executes its refund | 6 h (in 99% of cases), requests sent one at a time, so 4 PSPs can take up to 24 h | Guia MED, Manual de Tempos do Pix |
 | Precautionary block (bloqueio cautelar) | up to 72 h, at the receiving PSP's initiative | Guia MED |
 
-The idea doc's "returns must be completed within 7 days" is not accurate: 7 days is the analysis window, and the refund stage follows it.
+The 7 days is the analysis window; the refund stage follows it.
 
 ### 12.2 Pix and MED terms
 
