@@ -129,7 +129,23 @@ The BYOC cluster needs Redpanda SQL enabled. The setup script enables Iceberg wi
 
 The iceberg step sets `iceberg_delete=false`, because Glue doesn't support Redpanda deleting its tables. After deleting a topic, delete its Glue table and S3 files yourself before you create the topic again.
 
-Each step is safe to re-run. Use `ARGS="--steps sql"` to run some steps only, and `ARGS=--rotate-password` to replace the user's password. Then restart the pipelines with `make up`.
+Each step is safe to re-run. Use `ARGS="--steps sql"` to run some steps only, and `ARGS=--rotate-password` to replace the user's password.
+
+Then point the pipelines at the cluster:
+
+```bash
+make reset
+```
+
+```bash
+make up
+```
+
+```bash
+make data
+```
+
+When `.env` sets `RP_BROKERS`, `make up` starts only Postgres and the three pipelines, and the local Redpanda and Console (compose profile `local`) stay off. `make topics`, `make peek-ledger` and `make peek-med` then read the BYOC topics, using the SASL user from `.env`. The reset matters: the old replication slots have already sent the existing rows to the local Redpanda, so new slots are needed to copy everything again.
 
 ## Tear down after the demo
 

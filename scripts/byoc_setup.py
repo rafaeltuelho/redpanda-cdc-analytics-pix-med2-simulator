@@ -537,9 +537,10 @@ def ensure_sql_tables(rpsql_url: str, token: str, topics: dict[str, dict], dry: 
         if row.get("iceberg_catalog"):
             ok(f"default_redpanda_catalog reads history from Iceberg catalog {row['iceberg_catalog']}")
         else:
-            warn("default_redpanda_catalog is not linked to an Iceberg catalog, so queries see "
-                 "only what is still in the topics. Redpanda Cloud links it when the cluster has "
-                 "an Iceberg REST catalog; if it stays unlinked, check Redpanda SQL in Cloud.")
+            warn("default_redpanda_catalog is not linked to an Iceberg catalog yet, so queries "
+                 "see only what is still in the topics. Redpanda Cloud links it on its own, but "
+                 "after Iceberg is enabled this may take a couple of minutes. Check with: "
+                 "DESCRIBE REDPANDA CATALOG default_redpanda_catalog")
 
 
 # --------------------------------------------------------------------------- teardown

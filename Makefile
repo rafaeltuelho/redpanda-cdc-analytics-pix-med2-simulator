@@ -1,21 +1,41 @@
-# MED 2.0 demo: local dev entry points (M1).
+# MED 2.0 demo entry points.
+#
+# If .env sets RP_BROKERS, the pipelines write to the BYOC cluster and the local Redpanda
+# and Console (compose profile "local") don't start. Otherwise everything runs locally.
 COMPOSE ?= docker-compose
-RPK     ?= rpk -X brokers=localhost:19092 -X registry.hosts=localhost:18081
 SIM      = cd simulator && uv run med2sim.py
+ENV_VAL  = $(shell sed -n 's/^$(1)=//p' .env 2>/dev/null | tail -1)
+BYOC    := $(if $(call ENV_VAL,RP_BROKERS),1,)
+PREFIX  := $(call ENV_VAL,TOPIC_PREFIX)
+
+ifeq ($(BYOC),1)
+# rpk takes the BYOC connection from RPK_* variables, read from .env when the recipe runs,
+# so the password never appears on a command line.
+RPK = set -a && . ./.env && set +a && RPK_BROKERS="$$RP_BROKERS" RPK_TLS_ENABLED=true \
+      RPK_SASL_MECHANISM="$$RP_SASL_MECHANISM" RPK_USER="$$RP_SASL_USER" RPK_PASS="$$RP_SASL_PASSWORD" \
+      RPK_REGISTRY_HOSTS="$${SR_URL\#https://}" RPK_REGISTRY_TLS_ENABLED=true rpk
+else
+COMPOSE += --profile local
+RPK = rpk -X brokers=localhost:19092 -X registry.hosts=localhost:18081
+endif
 
 .PHONY: up down reset ps logs seed backfill data traffic scam report status topics peek-ledger peek-med byoc-plan byoc-setup byoc-teardown-plan byoc-teardown
 
-up:            ## start Postgres, Redpanda, Console and the three CDC pipelines
+up:            ## start Postgres and the three CDC pipelines (plus local Redpanda and Console unless BYOC)
+ifeq ($(BYOC),1)
+	@echo "BYOC: pipelines write to $(call ENV_VAL,RP_BROKERS); local Redpanda and Console stay off"
+	@$(COMPOSE) --profile local stop redpanda console >/dev/null 2>&1 || true
+endif
 	$(COMPOSE) up -d
 
 down:          ## stop everything, keep data
-	$(COMPOSE) down
+	$(COMPOSE) --profile local down
 
-reset:         ## stop everything and delete all data (databases, topics, slots)
-	$(COMPOSE) down -v
+reset:         ## stop everything and delete all local data (databases, local topics, slots)
+	$(COMPOSE) --profile local down -v
 
 ps:
-	$(COMPOSE) ps
+	$(COMPOSE) --profile local ps
 
 logs:          ## follow the CDC pipeline logs
 	$(COMPOSE) logs -f connect-aurora connect-vento connect-cerrado
@@ -40,15 +60,15 @@ report:        ## victim reports the scam: opens a funds recovery at Banco Auror
 status:        ## rows per bank and replication-slot lag
 	$(SIM) status
 
-topics:        ## records per topic
-	@for t in pix_ledger med_events; do \
-	  printf '%-12s %s records\n' $$t "$$($(RPK) topic describe $$t -p | awk 'NR>1{s+=$$6} END{print s}')"; done
+topics:        ## records per topic (local or BYOC)
+	@for t in $(PREFIX)pix_ledger $(PREFIX)med_events; do \
+	  printf '%-16s %s records\n' $$t "$$($(RPK) topic describe $$t -p | awk 'NR>1{s+=$$NF} END{print s}')"; done
 
 peek-ledger:   ## last 5 pix_ledger records, decoded with Schema Registry
-	$(RPK) topic consume pix_ledger -o -5 -n 5 --use-schema-registry=value -f '%v\n'
+	@$(RPK) topic consume $(PREFIX)pix_ledger -o -5 -n 5 --use-schema-registry=value -f '%v\n'
 
 peek-med:      ## all med_events records, decoded
-	$(RPK) topic consume med_events -o start --use-schema-registry=value -f '%v\n' -n "$$($(RPK) topic describe med_events -p | awk 'NR>1{s+=$$6} END{print s}')"
+	@$(RPK) topic consume $(PREFIX)med_events -o start --use-schema-registry=value -f '%v\n' -n "$$($(RPK) topic describe $(PREFIX)med_events -p | awk 'NR>1{s+=$$NF} END{print s}')"
 
 byoc-plan:     ## BYOC (M2): preflight checks and the setup plan, changes nothing
 	uv run scripts/byoc_setup.py --dry-run $(ARGS)

@@ -1,6 +1,7 @@
-# Local dev stack for M1: three bank databases, a single-node Redpanda (with Schema Registry),
-# Redpanda Console and one CDC pipeline per bank. Until the BYOC cluster is ready, the
-# pipelines write to the local Redpanda; later only RP_* / SR_* env vars change.
+# Dev stack: three bank databases and one CDC pipeline per bank.
+# The local Redpanda (with Schema Registry) and Console are in the "local" profile. The
+# Makefile turns that profile on unless .env sets RP_BROKERS, which points the pipelines at
+# the BYOC cluster instead.
 name: med2
 
 x-connect: &connect
@@ -11,7 +12,8 @@ x-connect: &connect
     - ${REDPANDA_LICENSE_FILE:-${HOME}/.redpanda/redpanda.license}:/etc/redpanda/redpanda.license:ro
   depends_on:
     postgres: { condition: service_healthy }
-    setup: { condition: service_completed_successfully }
+    # Only when the local profile runs it; with BYOC there is no local setup to wait for.
+    setup: { condition: service_completed_successfully, required: false }
   restart: unless-stopped
 
 x-connect-env: &connect-env
@@ -48,6 +50,7 @@ services:
 
   redpanda:
     image: docker.io/redpandadata/redpanda:v26.2.4
+    profiles: [ local ]
     command:
       - redpanda
       - start
@@ -70,6 +73,7 @@ services:
   # One-shot: create topics and register the Avro schemas.
   setup:
     image: docker.io/redpandadata/redpanda:v26.2.4
+    profiles: [ local ]
     depends_on:
       redpanda: { condition: service_healthy }
     volumes: [ "./schemas:/schemas:ro" ]
@@ -89,6 +93,7 @@ services:
 
   console:
     image: docker.redpanda.com/redpandadata/console:v3.12.0
+    profiles: [ local ]
     environment:
       CONFIG_FILEPATH: /etc/console/config.yaml
     volumes: [ "./console/config.yaml:/etc/console/config.yaml:ro" ]
