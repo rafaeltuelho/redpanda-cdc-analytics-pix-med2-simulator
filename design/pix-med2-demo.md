@@ -1,6 +1,6 @@
 # Pix MED 2.0 funds recovery: demo design (v0.2)
 
-Status: draft for review. Sources: [ideas/03-br-pix-med2.md](../ideas/03-br-pix-med2.md) and the BCB deck [MED_2-0_Circuito_Pix-Dia_1.pdf](../ideas/MED_2-0_Circuito_Pix-Dia_1.pdf) (Circuito Pix, 14 Oct 2025). UI mockup: [pix-med2-ui-mockup.html](pix-med2-ui-mockup.html).
+Status: draft for review. Sources: [ideas/03-br-pix-med2.md](../ideas/03-br-pix-med2.md) and the BCB deck [MED_2-0_Circuito_Pix-Dia_1.pdf](../ideas/MED_2-0_Circuito_Pix-Dia_1.pdf) (Circuito Pix, 14 Oct 2025). UI mockup: [pix-med2-ui-mockup.html](pix-med2-ui-mockup.html). Acronyms and terms: [§12 Glossary](#12-glossary).
 
 ## 1. The pitch
 
@@ -340,6 +340,136 @@ Rules that keep the move painless:
 
 - **One bank's view:** only Vento's data in SQL, with incoming NIs as events.
 - **AUTOMATED mode:** one click runs trace, prioritization and NIs in a single step.
-- **Continuous monitoring in Connect:** BCB keeps monitoring accounts in the refund chain (`MonitorAccount`); a Connect pipeline with a taint cache could flag new inbound funds to a marked account as they arrive.
+- **Continuous monitoring in Connect:** a Connect pipeline with a taint cache could flag new inbound funds to a blocked or marked account as they arrive. The Guia MED says a receiving PSP must block new credits during the analysis period, up to the requested amount, so this has a regulatory hook. (BCB is retiring the `MonitorAccount` field; DICT now always sends `false`.)
 - **Open format proof:** query the same Iceberg tables from DuckDB or Athena as the regulator's audit.
 - **Kafka Streams (optional, v2):** a small Streams app that keeps per-account velocity features (inbound count, distinct senders, money-in to money-out time) in a state store and writes `mule_signals` to an Iceberg-enabled topic. Proves Kafka API compatibility and adds real-time mule scoring before a case is opened. Kept out of v1 because it adds a JVM service and a fourth technology to explain.
+
+## 12. Glossary
+
+Portuguese terms keep their original spelling; the English gloss comes after. Definitions follow the BCB *Guia de implementação dos procedimentos de devolução no Pix* (Guia MED, v4.3, "Termos e Siglas") and the MED 2.0 Circuito Pix decks unless another source is cited.
+
+### 12.1 Key MED 2.0 dates and deadlines
+
+| What | Value | Source |
+|---|---|---|
+| MED (1.0) in force | since November 2021 | Voto 7/2026–BCB |
+| MED 2.0 rules published | 28 Aug 2025 (Resolução BCB nº 493) | Circuito Pix Dia 1 |
+| Optional adoption | from 23 Nov 2025 | Voto 7/2026–BCB |
+| Mandatory adoption | from 2 Feb 2026, with no penalty proceedings for non-implementation until 10 May 2026 | Voto 7/2026–BCB |
+| Age limit of the root transaction | at most 80 days (30 days if the root is itself a refund) | Guia MED |
+| Analysis of each NI by the receiving PSP | up to 7 calendar days from when the NI is opened | Guia MED |
+| Payer PSP starts refunds | up to 72 h after analysis ends (not counted in the 7 days); otherwise DICT closes the recovery and blocks are released | Guia MED |
+| Each receiving PSP executes its refund | 6 h (in 99% of cases), requests sent one at a time, so 4 PSPs can take up to 24 h | Guia MED, Manual de Tempos do Pix |
+| Precautionary block (bloqueio cautelar) | up to 72 h, at the receiving PSP's initiative | Guia MED |
+
+The idea doc's "returns must be completed within 7 days" is not accurate: 7 days is the analysis window, and the refund stage follows it.
+
+### 12.2 Pix and MED terms
+
+| Term | Expansion / original | Meaning |
+|---|---|---|
+| **BCB** (also Bacen, BC) | Banco Central do Brasil | Brazil's central bank. Owns and runs Pix, the SPI and the DICT. |
+| **Pix** | (brand name, not an acronym) | Brazil's instant payment scheme (*arranjo de pagamentos*), run by BCB. Settles 24×7 in real time; a payment is final and, as a rule, irreversible. |
+| **SPI** | Sistema de Pagamentos Instantâneos | BCB's real-time gross settlement system that settles Pix payments between institutions, in reais, around the clock. |
+| **DICT** | Diretório de Identificadores de Contas Transacionais | BCB's directory of Pix keys and transactional accounts. Also hosts MED: infraction notifications, fraud marks, refund requests and, in MED 2.0, funds recoveries and tracking graphs. |
+| **PSP** | Prestador de Serviços de Pagamento | Payment service provider: any Pix participant that holds accounts (bank, fintech, payment institution). |
+| **PSP do pagador / PSP do recebedor** | payer's PSP / payee's PSP | The sender's institution and the receiver's institution in a given Pix. |
+| **PSP recuperador** | recovering PSP | The participant that opens a Funds Recovery in DICT, usually the victim's PSP. |
+| **ISPB** | Identificador do Sistema de Pagamentos Brasileiro | 8-digit code that identifies each institution in the Brazilian payment system. The demo uses fake ones (`11111111`, …). |
+| **Chave Pix** | Pix key | Alias (phone, email, CPF/CNPJ or random key) registered in DICT that points to an account. |
+| **E2E ID / EndToEndId** | end-to-end identifier | Unique ID of a Pix payment, generated by the payer's PSP from its ISPB, the date and time and a unique suffix (format in the Manual de Padrões para Iniciação do Pix). Both ledger legs carry it, which is what joins them in the demo. |
+| **MED** | Mecanismo Especial de Devolução | Special Return Mechanism: rules and procedures for returning a Pix when there is well-founded suspicion of fraud, or an operational failure by a participant. |
+| **MED 2.0** | — | The MED revision from Resolução BCB nº 493/2025. Traces funds beyond the first receiving account, blocks them along the path and refunds them in sequence. |
+| **Recuperação de Valores (RV)** | Funds Recovery (`FundsRecovery` in the DICT API) | The MED 2.0 process for fraud and scams: tracing, blocking and refunding not only at the destination of the original transaction but also in subsequent ones. Replaces opening an infraction notification directly. |
+| **Transação raiz** | root transaction | The original Pix the victim contests; tracing starts from it. |
+| **Grafo de Rastreamento** | tracking graph | The graph of transactions the DICT builds from the root transaction (API: `POST /funds-recoveries/{id}/tracking-graph`). |
+| **GRAF** | (expansion not found in public sources) | The BCB component that, per the Circuito Pix deck, supports DICT in tracing from the root transaction. The decks don't spell out the name. |
+| **Rastreio / Priorização** | tracing / prioritization | MED 2.0 steps: build the graph, then pick which transactions receive an NI. In the INTERACTIVE flow the PSP may apply its own prioritization. |
+| **Fluxo Automatizado / Interativo** | AUTOMATED / INTERACTIVE flow | Two ways to run a recovery. AUTOMATED: DICT traces, prioritizes and sends NIs in one step. INTERACTIVE: the PSP requests traces (possibly several, with different parameters) and prioritizes before NIs go out. |
+| **NI — Notificação de Infração** | infraction notification (`infraction-reports`) | A notification opened in DICT against a receiving user when there is well-founded suspicion of fraud. The receiving PSP analyses it; if it agrees, a fraud mark is recorded and a refund request becomes possible. |
+| **Marcação de fraude** | fraud mark | A record in DICT linked to the user (and, where relevant, the Pix key), created when the receiving PSP confirms an NI or when a PSP finds fraud by its own customer. Visible to all Pix participants. |
+| **Bloqueio cautelar** | precautionary block | A block of up to 72 h that the receiving PSP can apply on suspicion of fraud while it looks into the case. |
+| **Solicitação de devolução** | refund request (`refunds`) | A request to the receiving PSP to return funds, in fraud cases or operational failures. |
+| **Autoatendimento do MED** | MED self-service | In-app flow that lets the payer contest a Pix for suspected fraud without a human agent. |
+| **Laranja** | literally "orange"; money mule | An account, often opened with borrowed or stolen identity, used to receive and pass on scam proceeds. |
+| **Pix Booktransfer** | book transfer | A Pix between two accounts at the same PSP. It isn't settled in the SPI, so for MED 2.0 tracing PSPs report these to BCB (deck: TRCK.002 messages, answered with CAMT.025). In the demo, Vento's internal transfer to VEN-003391 is one. |
+| **CPF / CNPJ** | Cadastro de Pessoas Físicas / Cadastro Nacional da Pessoa Jurídica | Brazilian tax IDs for individuals and companies. The demo only stores masked synthetic values. |
+| **KYC** | Know Your Customer | Customer identification and due diligence. The demo's `kyc_tier` is a synthetic stand-in. |
+| **LGPD** | Lei Geral de Proteção de Dados (Lei nº 13.709/2018) | Brazil's general data protection law. With banking secrecy, the reason there's no public transaction-level Pix data. |
+
+### 12.3 DICT API fields, statuses and ISO 20022 messages
+
+| Term | Meaning |
+|---|---|
+| **MinTransactionAmount, MaxTransactions, HopWindow, MaxHops** | Trace parameters. Minimum value per transaction; maximum number of transactions; maximum time between money coming into an account and leaving it; maximum graph depth. |
+| **InfractionAmount** | Amount the receiving PSP must block for that transaction. If the balance is lower, block the whole balance; credits that arrive during analysis are added to the block up to the requested amount. Total blocked never exceeds the transaction's value. |
+| **FundsRecoveryId** | Shared by every NI and refund that belongs to the same recovery. |
+| **ReporterParticipant** | On each NI, the payer PSP of that specific transaction, which may differ from the PSP that opened the recovery. |
+| **SituationType / FraudType** | Fraud cause reported by the payer PSP when opening the recovery / fraud type confirmed by the receiving PSP when it agrees. |
+| **AnalysisResult: `agreed` / `disagreed`** | How the receiving PSP closes an NI. `agreed` keeps the block and creates a fraud mark; `disagreed` releases it. A `disagreed` NI makes DICT cancel downstream NIs that no longer have a connected path to the root. |
+| **ANALYSED / COMPLETED** | Recovery states. ANALYSED: analysis is over and at least one refundable path exists. COMPLETED: finished, or nothing refundable; all blocks are released. PSPs follow these through `EventNotifications` (`FUNDS_RECOVERY_ANALYSED`, `FUNDS_RECOVERY_COMPLETED`). |
+| **RefundAnalysisResult** | How a receiving PSP closes a refund request: `totally_accepted`, `partially_accepted` or `rejected` (with `RefundRejectionReason`: `no_balance`, `account_closure`, `other`). |
+| **RefundAccount, RefundTransactionId, EffectiveRefundedAmount** | Account to pay the refund into; ID of the refund payment; amount actually returned. |
+| **MonitorAccount** | Was meant to ask the PSP to watch the account for future blocks. Being retired: DICT always sends `false`. |
+| **ISO 20022** | International financial messaging standard that SPI messages follow. |
+| **pacs.008** | Customer credit transfer: a normal Pix payment. In MED 2.0, PSPs of accounts after the root refund with a pacs.008 where the PSP itself is the payer. |
+| **pacs.004** | Payment return. The root receiver's PSP refunds with a pacs.004, `codigoDevolucao` = `FR01` (fraud). |
+| **IPRT** | Value of the pacs.008 field `finalidadeDaTransacao` (transaction purpose) that MED 2.0 refunds from accounts after the root must use. |
+| **TRCK.002 / CAMT.025** | Messages for reporting book transfers to BCB for tracing, and BCB's per-transaction receipt (up to 500 transactions per message). |
+
+### 12.4 Regulation, documents and forums
+
+| Term | Meaning |
+|---|---|
+| **Regulamento do Pix** | Pix rulebook, annexed to Resolução BCB nº 1 of 12 Aug 2020. |
+| **Resolução BCB nº 493/2025** | 28 Aug 2025 amendment to the Pix rulebook that created MED 2.0 and restructured Fórum Pix. |
+| **Voto 7/2026–BCB** | 20 Jan 2026 board vote: no penalty proceedings for not implementing MED 2.0 between 2 Feb and 10 May 2026. |
+| **IN BCB** | Instrução Normativa: BCB normative instruction. Publishes new versions of the Pix manuals (for example IN 653, 654, 655 and 673 in 2025). |
+| **Manual Operacional do DICT** | Operating manual for the DICT, including the Funds Recovery fields (chapter 20). |
+| **Manual de Tempos do Pix** | Pix timing manual (for example the 6 h refund execution time). |
+| **Requisitos Mínimos para a Experiência do Usuário** | Minimum UX requirements, including how PSPs inform users about blocks and refunds. |
+| **Guia MED** | BCB implementation guide for Pix refunds, focused on MED. Main source for this glossary. |
+| **Fórum Pix** | Consultative forum where BCB and market participants discuss Pix rules. Its discussions aren't final decisions. |
+| **GE-Seg** | Grupo Estratégico de Segurança do Pix: Fórum Pix's security group, coordinated by BCB with FEBRABAN as secretariat, that develops anti-fraud guidelines. |
+| **FEBRABAN** | Federação Brasileira de Bancos, the Brazilian banks' federation. |
+| **Circuito Pix** | BCB briefing sessions for Pix participants. MED 2.0 was presented on 14 Oct 2025 (Dia 1, business rules) and 15 Oct 2025 (Dia 2, IT and API). |
+| **Olinda** | BCB's OData API platform behind the open-data portal (dadosabertos.bcb.gov.br), where the MED fraud statistics are published. |
+| **OData** | Open Data Protocol, a REST-based standard for querying data over HTTP (JSON, XML). |
+| **ODbL** | Open Data Commons Open Database License, the license of BCB open data. |
+
+### 12.5 Platform and technical terms
+
+| Term | Meaning |
+|---|---|
+| **CDC** | Change Data Capture: streaming a database's row changes (insert, update, delete) as events. |
+| **Logical replication / WAL / replication slot** | Postgres mechanism `postgres_cdc` reads from. The write-ahead log (WAL) records changes; a replication slot remembers how far a consumer has read, so a restarted pipeline resumes without loss. |
+| **Redpanda Connect** | Redpanda's stream-processing and integration engine (inputs, processors, outputs in YAML). |
+| **`postgres_cdc`** | Connect input that streams Postgres changes through logical replication. |
+| **Bloblang** | Connect's mapping language for transforming messages. |
+| **Schema Registry** | Stores message schemas (Avro, Protobuf, JSON). Redpanda SQL and Iceberg topics need a registered schema. |
+| **Avro** | Compact binary serialization format with a schema. |
+| **Iceberg / Iceberg-enabled topic** | Apache Iceberg is an open table format for data lakes (Parquet files plus metadata). An Iceberg-enabled topic makes Redpanda write the topic's data to an Iceberg table as well. |
+| **Parquet** | Columnar file format used by Iceberg. |
+| **REST catalog / AWS Glue** | An Iceberg catalog tracks tables and their metadata; Redpanda SQL needs a REST catalog, and AWS Glue offers one. |
+| **Redpanda SQL** | PostgreSQL-compatible, read-only OLAP engine in Redpanda BYOC that queries topics and their Iceberg history in one statement. |
+| **BYOC** | Bring Your Own Cloud: Redpanda Cloud running inside the customer's AWS or GCP account. |
+| **OLAP** | Online analytical processing: engines tuned for scans and aggregations. |
+| **pg wire** | The PostgreSQL wire protocol; any Postgres client (`psql`, `psycopg`, JDBC) can talk to Redpanda SQL. |
+| **CTE / recursive CTE** | Common Table Expression (`WITH …`). Redpanda SQL supports only non-recursive ones, so the trace runs one query per hop. |
+| **BFS** | Breadth-first search: expanding the graph one hop at a time. |
+| **FIFO allocation** | First in, first out: taint follows the oldest outgoing debits first. |
+| **SSE** | Server-Sent Events: one-way stream from the backend to the browser. |
+| **RDS** | Amazon Relational Database Service (managed Postgres). |
+| **Kafka Streams / state store** | Java library for stateful stream processing on Kafka-API topics; the state store holds per-key state (for example per-account counters). |
+
+### 12.6 Sources
+
+- BCB, [Guia de implementação dos procedimentos de devolução no Pix (Guia MED)](https://www.bcb.gov.br/content/estabilidadefinanceira/pix/Guia_MED.pdf)
+- BCB, [MED 2.0 Circuito Pix, Dia 1 (14 Oct 2025)](https://www.bcb.gov.br/content/estabilidadefinanceira/pix/MED/MED_2-0_Circuito_Pix-Dia_1.pdf) and [Dia 2 (15 Oct 2025)](https://www.bcb.gov.br/content/estabilidadefinanceira/pix/MED/MED_2-0_Circuito_Pix-Dia_2.pdf)
+- BCB, [Voto 7/2026–BCB](https://normativos.bcb.gov.br/Votos/BCB/20267/Voto_do_BC_7_2026.pdf)
+- BCB, [Manual Operacional do DICT](https://www.bcb.gov.br/content/estabilidadefinanceira/pix/Regulamento_Pix/X_ManualOperacionaldoDICT.pdf) and [Manual de Padrões para Iniciação do Pix](https://www.bcb.gov.br/content/estabilidadefinanceira/pix/Regulamento_Pix/II_ManualdePadroesparaIniciacaodoPix.pdf)
+- BCB, [Relatório anual do SPI 2025](https://www.bcb.gov.br/content/estabilidadefinanceira/relatorios_SPI/relatorio_anual_spi_2025.pdf)
+- BCB Fórum Pix: [GE-Seg presentation (Oct 2025)](https://www.bcb.gov.br/content/estabilidadefinanceira/pix/Forum_Pix_Plenaria/20251002-Forum-Pix_Apresentacao_GE-Seg.pdf), [plenary (Mar 2026)](https://www.bcb.gov.br/content/estabilidadefinanceira/pix/Forum_Pix_Plenaria/20260326-Forum_Pix.pdf)
+- [Resolução BCB nº 493/2025 (LegisWeb)](https://www.legisweb.com.br/legislacao/?id=482817)
+- [BCB open data portal (Olinda OData)](https://dadosabertos.bcb.gov.br/dataset/estatisticas-do-spi-sistema-de-pagamentos-instantaneos/resource/6646bf98-ac08-4417-bb1c-b3a48bbb6a0c)
+- Secondary: [Stark Infra on EndToEndId](https://starkinfra.zendesk.com/hc/en-us/articles/42184580226587), [Remitly on ISPB codes](https://www.remitly.com/blog/money-transfer/what-is-an-ispb-code-brazil-bank-identifiers-explained), [Transfeera on MED 2.0](https://transfeera.com/blog/med-pix-2-0/)
