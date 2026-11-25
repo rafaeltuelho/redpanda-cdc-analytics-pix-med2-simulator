@@ -1,0 +1,8 @@
+[project]
+name = "med2sim"
+version = "0.1.0"
+description = "Plays the Pix settlement layer for the MED 2.0 demo: writes both legs of every transfer into the bank ledgers."
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "psycopg[binary]>=3.2,<4",
+]

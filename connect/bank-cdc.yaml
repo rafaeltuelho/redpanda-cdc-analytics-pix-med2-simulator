@@ -1,0 +1,126 @@
+# One CDC pipeline per institution. Same file for every bank and every profile;
+# only env vars change (see .env.example and docker-compose.yml).
+#
+# ledger_entries                         -> <prefix>pix_ledger  (enriched with account metadata)
+# funds_recoveries, infraction_reports   -> <prefix>med_events
+# <prefix> comes from the TOPIC_PREFIX env var (empty by default).
+
+http:
+  address: 0.0.0.0:4195
+
+input:
+  postgres_cdc:
+    dsn: ${PG_DSN}
+    schema: public
+    tables: [ ledger_entries, funds_recoveries, infraction_reports ]
+    slot_name: ${SLOT_PREFIX:med_dev}_${BANK_CODE}
+    stream_snapshot: true
+    batching:
+      count: 500
+      period: 200ms
+
+cache_resources:
+  - label: accounts
+    memory:
+      default_ttl: 10m
+
+pipeline:
+  processors:
+    # Ledgers are append-only and MED rows are never deleted in this demo: ignore deletes.
+    - mapping: |
+        if @operation == "delete" { root = deleted() }
+
+    # Enrichment: look up the account's KYC tier and opening date, cached per account.
+    - branch:
+        request_map: |
+          root = if @table == "ledger_entries" { {"account_id": this.account_id} } else { deleted() }
+        processors:
+          - cached:
+              cache: accounts
+              key: '${! json("account_id") }'
+              processors:
+                - sql_select:
+                    driver: postgres
+                    dsn: ${PG_DSN}
+                    table: accounts
+                    columns: [ kyc_tier, opened_at ]
+                    where: account_id = $1
+                    args_mapping: root = [ this.account_id ]
+        result_map: |
+          root.kyc_tier = this.index(0).kyc_tier.or(null)
+          root.account_opened_at = this.index(0).opened_at.or(null)
+
+    # Shape each row into its topic's Avro record and pick topic + key.
+    - switch:
+        - check: '@table == "ledger_entries"'
+          processors:
+            - mapping: |
+                meta topic = env("TOPIC_PREFIX").or("") + "pix_ledger"
+                meta key = this.end_to_end_id
+                root.ispb = env("BANK_ISPB")
+                root.institution = env("BANK_NAME")
+                root.entry_id = this.entry_id
+                root.end_to_end_id = this.end_to_end_id
+                root.account_id = this.account_id
+                root.direction = this.direction
+                root.amount_cents = this.amount_cents
+                root.counterparty_ispb = this.counterparty_ispb
+                root.counterparty_acct = this.counterparty_acct
+                root.entry_type = this.entry_type
+                root.recovery_id = this.recovery_id
+                root.occurred_at = this.occurred_at.ts_unix_micro()
+                root.kyc_tier = this.kyc_tier
+                root.account_opened_at = if this.account_opened_at != null { this.account_opened_at.ts_unix_micro() } else { null }
+                root.cdc_op = @operation
+                root.cdc_commit_ts = if @commit_ts_ms != null { @commit_ts_ms.number() } else { null }
+        - processors:
+            - mapping: |
+                meta topic = env("TOPIC_PREFIX").or("") + "med_events"
+                meta key = this.recovery_id
+                root.ispb = env("BANK_ISPB")
+                root.institution = env("BANK_NAME")
+                root.source_table = @table
+                root.recovery_id = this.recovery_id
+                root.status = this.status
+                root.updated_at = this.updated_at.ts_unix_micro()
+                root.root_e2e_id = this.root_e2e_id
+                root.victim_account = this.victim_account
+                root.contested_cents = this.contested_cents
+                root.reason = this.reason
+                root.recovered_cents = this.recovered_cents
+                root.ni_id = this.ni_id
+                root.end_to_end_id = this.end_to_end_id
+                root.account_id = this.account_id
+                root.priority = this.priority
+                root.infraction_amount_cents = this.infraction_amount_cents
+                root.blocked_cents = this.blocked_cents
+                root.cdc_op = @operation
+                root.cdc_commit_ts = if @commit_ts_ms != null { @commit_ts_ms.number() } else { null }
+
+    - schema_registry_encode:
+        url: ${SR_URL}
+        subject: '${! @topic }-value'
+        avro:
+          raw_json: true
+        basic_auth:
+          enabled: ${SR_BASIC_AUTH:false}
+          username: ${SR_USER:}
+          password: ${SR_PASSWORD:}
+
+output:
+  # Errored messages are nacked and retried instead of being written unencoded.
+  reject_errored:
+    redpanda:
+      seed_brokers: [ "${RP_BROKERS}" ]
+      topic: '${! @topic }'
+      key: '${! @key }'
+      tls:
+        enabled: ${RP_TLS:false}
+      sasl:
+        - mechanism: ${RP_SASL_MECHANISM:none}
+          username: ${RP_SASL_USER:}
+          password: ${RP_SASL_PASSWORD:}
+
+logger:
+  level: ${LOG_LEVEL:info}
+  format: logfmt

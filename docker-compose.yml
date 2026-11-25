@@ -1,0 +1,128 @@
+# Local dev stack for M1: three bank databases, a single-node Redpanda (with Schema Registry),
+# Redpanda Console and one CDC pipeline per bank. Until the BYOC cluster is ready, the
+# pipelines write to the local Redpanda; later only RP_* / SR_* env vars change.
+name: med2
+
+x-connect: &connect
+  image: docker.io/redpandadata/connect:4.115.1
+  command: [ "run", "/config/bank-cdc.yaml" ]
+  volumes:
+    - ./connect:/config:ro
+    - ${REDPANDA_LICENSE_FILE:-${HOME}/.redpanda/redpanda.license}:/etc/redpanda/redpanda.license:ro
+  depends_on:
+    postgres: { condition: service_healthy }
+    setup: { condition: service_completed_successfully }
+  restart: unless-stopped
+
+x-connect-env: &connect-env
+  RP_BROKERS: ${RP_BROKERS:-redpanda:9092}
+  RP_TLS: ${RP_TLS:-false}
+  RP_SASL_MECHANISM: ${RP_SASL_MECHANISM:-none}
+  RP_SASL_USER: ${RP_SASL_USER:-}
+  RP_SASL_PASSWORD: ${RP_SASL_PASSWORD:-}
+  SR_URL: ${SR_URL:-http://redpanda:8081}
+  SR_BASIC_AUTH: ${SR_BASIC_AUTH:-false}
+  SR_USER: ${SR_USER:-}
+  SR_PASSWORD: ${SR_PASSWORD:-}
+  TOPIC_PREFIX: ${TOPIC_PREFIX:-}
+  SLOT_PREFIX: ${SLOT_PREFIX:-med_dev}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+
+services:
+  postgres:
+    image: docker.io/library/postgres:17
+    command: [ "postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=10", "-c", "max_wal_senders=10" ]
+    environment:
+      POSTGRES_USER: med
+      POSTGRES_PASSWORD: med
+    ports: [ "15432:5432" ]
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - ./db/schema.sql:/schema/schema.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "psql -U med -d cerrado -c 'select 1' >/dev/null 2>&1" ]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  redpanda:
+    image: docker.io/redpandadata/redpanda:v26.2.4
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=1G
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+      - --schema-registry-addr=internal://0.0.0.0:8081,external://0.0.0.0:18081
+      - --rpc-addr=redpanda:33145
+      - --advertise-rpc-addr=redpanda:33145
+    ports: [ "19092:19092", "18081:18081", "19644:9644" ]
+    volumes: [ "rpdata:/var/lib/redpanda/data" ]
+    healthcheck:
+      test: [ "CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'" ]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  # One-shot: create topics and register the Avro schemas.
+  setup:
+    image: docker.io/redpandadata/redpanda:v26.2.4
+    depends_on:
+      redpanda: { condition: service_healthy }
+    volumes: [ "./schemas:/schemas:ro" ]
+    entrypoint: [ "/bin/bash", "-c" ]
+    environment:
+      TOPIC_RETENTION_MS: ${TOPIC_RETENTION_MS:-604800000}
+    command:
+      - |
+        set -euo pipefail
+        X="-X brokers=redpanda:9092 -X registry.hosts=redpanda:8081"
+        for t in pix_ledger med_events; do
+          rpk $$X topic describe "$$t" >/dev/null 2>&1 || \
+            rpk $$X topic create "$$t" -p 3 -c retention.ms=$${TOPIC_RETENTION_MS}
+          rpk $$X registry schema create "$$t-value" --schema "/schemas/$$t.avsc" --type avro
+        done
+        rpk $$X topic list
+
+  console:
+    image: docker.redpanda.com/redpandadata/console:v3.12.0
+    environment:
+      CONFIG_FILEPATH: /etc/console/config.yaml
+    volumes: [ "./console/config.yaml:/etc/console/config.yaml:ro" ]
+    ports: [ "8080:8080" ]
+    depends_on:
+      redpanda: { condition: service_healthy }
+
+  connect-aurora:
+    <<: *connect
+    environment:
+      <<: *connect-env
+      PG_DSN: postgres://med:med@postgres:5432/aurora?sslmode=disable
+      BANK_CODE: aurora
+      BANK_ISPB: "11111111"
+      BANK_NAME: Banco Aurora
+
+  connect-vento:
+    <<: *connect
+    environment:
+      <<: *connect-env
+      PG_DSN: postgres://med:med@postgres:5432/vento?sslmode=disable
+      BANK_CODE: vento
+      BANK_ISPB: "22222222"
+      BANK_NAME: Fintech Vento
+
+  connect-cerrado:
+    <<: *connect
+    environment:
+      <<: *connect-env
+      PG_DSN: postgres://med:med@postgres:5432/cerrado?sslmode=disable
+      BANK_CODE: cerrado
+      BANK_ISPB: "33333333"
+      BANK_NAME: Banco Cerrado
+
+volumes:
+  pgdata:
+  rpdata:

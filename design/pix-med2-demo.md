@@ -305,10 +305,10 @@ Two profiles, same pipeline YAML (YAML Ain't Markup Language) config and app cod
 
 | Piece | Dev (laptop) | Demo (cloud) |
 |---|---|---|
-| Redpanda cluster + SQL | BYOC (Bring Your Own Cloud) on AWS (shared by both profiles) | Same |
-| Iceberg catalog | AWS Glue REST | Same |
+| Redpanda cluster + SQL | Local single-node Redpanda container (no Iceberg, no SQL) for M1; BYOC (Bring Your Own Cloud) on AWS from M2, shared by both profiles | BYOC on AWS |
+| Iceberg catalog | none locally; AWS Glue REST once on BYOC | AWS Glue REST |
 | Postgres | Docker Compose, one container, three databases, `wal_level=logical` | Amazon RDS (Relational Database Service), one instance, three databases, `rds.logical_replication = 1`, reachable from the BYOC VPC (virtual private cloud) |
-| Connect pipelines | `rpk connect run` × 3 (needs an enterprise license locally for `postgres_cdc`) | Redpanda Cloud managed pipelines × 3, secrets in the Cloud secret store |
+| Connect pipelines | 3 `redpandadata/connect` containers in Docker Compose, same YAML (needs an enterprise license file locally for `postgres_cdc`) | Redpanda Cloud managed pipelines × 3, secrets in the Cloud secret store |
 | Demo app | Docker Compose next to Postgres | Laptop pointing at RDS, or a small Amazon ECS (Elastic Container Service) service |
 
 Rules that keep the move painless:
@@ -321,7 +321,7 @@ Rules that keep the move painless:
 
 | Milestone | Outcome | Learn / write up |
 |---|---|---|
-| M1 Source + CDC | Three databases, simulator, three pipelines into `pix_ledger` and `med_events` | CDC envelope, slots, enrichment cache |
+| M1 Source + CDC (done) | Three databases, simulator, three pipelines into `pix_ledger` and `med_events`; see [README](../README.md) | CDC envelope, slots, enrichment cache |
 | M2 Iceberg + SQL | Iceberg on, 90-day backfill, tables mapped, trace queries in `psql` | Iceberg lag, schema mapping, live + history in one query |
 | M3 Recovery engine | Trace, prioritize, NI, analysis, refunds as an API (application programming interface) | The recursion bump, allocation and connected-branch rules |
 | M4 Web UI | The console with the seven steps | |

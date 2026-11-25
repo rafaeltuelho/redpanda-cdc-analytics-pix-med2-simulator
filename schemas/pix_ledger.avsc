@@ -1,0 +1,24 @@
+{
+  "type": "record",
+  "name": "PixLedgerEntry",
+  "namespace": "demo.med2",
+  "doc": "One leg (debit or credit) of a Pix payment, cash-out or MED refund, as written to a bank's ledger and captured by CDC.",
+  "fields": [
+    {"name": "ispb", "type": "string", "doc": "ISPB of the institution that owns this ledger"},
+    {"name": "institution", "type": "string"},
+    {"name": "entry_id", "type": "long", "doc": "Ledger row id, unique per institution"},
+    {"name": "end_to_end_id", "type": "string", "doc": "Pix E2E ID, shared by both legs"},
+    {"name": "account_id", "type": "string"},
+    {"name": "direction", "type": "string", "doc": "DEBIT or CREDIT"},
+    {"name": "amount_cents", "type": "long"},
+    {"name": "counterparty_ispb", "type": "string"},
+    {"name": "counterparty_acct", "type": "string"},
+    {"name": "entry_type", "type": "string", "doc": "PIX, CASH_OUT or MED_REFUND"},
+    {"name": "recovery_id", "type": ["null", "string"], "default": null},
+    {"name": "occurred_at", "type": {"type": "long", "logicalType": "timestamp-micros"}, "doc": "Event time"},
+    {"name": "kyc_tier", "type": ["null", "int"], "default": null, "doc": "Enriched by Connect from accounts"},
+    {"name": "account_opened_at", "type": ["null", {"type": "long", "logicalType": "timestamp-micros"}], "default": null, "doc": "Enriched by Connect from accounts"},
+    {"name": "cdc_op", "type": "string", "doc": "read (snapshot), insert, update or delete"},
+    {"name": "cdc_commit_ts", "type": ["null", {"type": "long", "logicalType": "timestamp-millis"}], "default": null, "doc": "Source commit time; null for snapshot reads"}
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "type": "record",
+  "name": "MedEvent",
+  "namespace": "demo.med2",
+  "doc": "A change to a funds recovery or an infraction notification (NI) at one institution, captured by CDC. Fields that don't apply to source_table are null.",
+  "fields": [
+    {"name": "ispb", "type": "string", "doc": "ISPB of the institution whose database changed"},
+    {"name": "institution", "type": "string"},
+    {"name": "source_table", "type": "string", "doc": "funds_recoveries or infraction_reports"},
+    {"name": "recovery_id", "type": "string"},
+    {"name": "status", "type": "string"},
+    {"name": "updated_at", "type": {"type": "long", "logicalType": "timestamp-micros"}},
+
+    {"name": "root_e2e_id", "type": ["null", "string"], "default": null},
+    {"name": "victim_account", "type": ["null", "string"], "default": null},
+    {"name": "contested_cents", "type": ["null", "long"], "default": null},
+    {"name": "reason", "type": ["null", "string"], "default": null},
+    {"name": "recovered_cents", "type": ["null", "long"], "default": null},
+
+    {"name": "ni_id", "type": ["null", "string"], "default": null},
+    {"name": "end_to_end_id", "type": ["null", "string"], "default": null},
+    {"name": "account_id", "type": ["null", "string"], "default": null},
+    {"name": "priority", "type": ["null", "int"], "default": null},
+    {"name": "infraction_amount_cents", "type": ["null", "long"], "default": null},
+    {"name": "blocked_cents", "type": ["null", "long"], "default": null},
+
+    {"name": "cdc_op", "type": "string"},
+    {"name": "cdc_commit_ts", "type": ["null", {"type": "long", "logicalType": "timestamp-millis"}], "default": null}
+  ]
+}
