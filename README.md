@@ -11,7 +11,7 @@ A Redpanda demo of MED 2.0 (*Mecanismo Especial de Devolução*, the Pix Special
 | Milestone | State |
 |---|---|
 | M1 Source + CDC | Done, local dev profile |
-| M2 Iceberg + Redpanda SQL | Waiting for the BYOC cluster |
+| M2 Iceberg + Redpanda SQL | Setup script ready ([scripts/byoc_setup.py](scripts/byoc_setup.py)), not yet run on the cluster |
 | M3 Recovery engine, M4 Web UI, M5 Bumps on stage | Not started |
 
 ## M1: what runs locally
@@ -90,4 +90,62 @@ make peek-med
 
 ## Moving to BYOC (M2)
 
-Set the `RP_*` and `SR_*` variables in `.env` (see [.env.example](.env.example)) and restart the pipelines. The topics and schemas must also exist on the BYOC cluster with Iceberg enabled; that setup is part of M2.
+The BYOC cluster needs Redpanda SQL enabled. The setup script enables Iceberg with AWS Glue as the REST catalog.
+
+1. Select the cluster in rpk and log in:
+
+   ```bash
+   rpk cloud login
+   ```
+
+   ```bash
+   rpk cloud cluster select
+   ```
+
+2. In `.env`, set `RP_SASL_USER` and `TOPIC_PREFIX` (no dots; see [.env.example](.env.example)).
+3. Check the cluster and see the plan. This changes nothing:
+
+   ```bash
+   make byoc-plan
+   ```
+
+4. Run the setup:
+
+   ```bash
+   make byoc-setup
+   ```
+
+[scripts/byoc_setup.py](scripts/byoc_setup.py) uses the rpk Cloud token for every call:
+
+| Step | What it does | API |
+|---|---|---|
+| preflight | rpk is logged in, the current profile is a BYOC cluster, Redpanda SQL is on, and `.env` points at the same cluster | Control Plane API |
+| iceberg | Enables Iceberg with AWS Glue as the REST catalog (SigV4 with the cluster's IAM role), following [Query Iceberg Topics using AWS Glue](https://docs.redpanda.com/cloud-data-platform/manage/iceberg/iceberg-topics-aws-glue/). Tables go under `s3://redpanda-cloud-storage-<cluster_id>/iceberg`; `AWS_GLUE_REGION` defaults to the cluster's region | `rpk cluster config set` |
+| user | Creates `RP_SASL_USER` with a random SCRAM password and writes it to `.env` | Data Plane API `/v1/users` |
+| acls | Write/read on the two topics, read on their schema subjects, idempotent write on the cluster | Data Plane API `/v1/acls` |
+| schemas | Registers the Avro schemas as `<topic>-value` | Schema Registry |
+| topics | `pix_ledger` and `med_events`: 3 partitions, 3 replicas, 1 h retention, `redpanda.iceberg.mode=value_schema_id_prefix`, 60 s Iceberg lag, Iceberg partitioned by day | Data Plane API `/v1/topics` |
+| sql | `CREATE TABLE default_redpanda_catalog=><topic>` for each topic | Redpanda SQL |
+
+The iceberg step sets `iceberg_delete=false`, because Glue doesn't support Redpanda deleting its tables. After deleting a topic, delete its Glue table and S3 files yourself before you create the topic again.
+
+Each step is safe to re-run. Use `ARGS="--steps sql"` to run some steps only, and `ARGS=--rotate-password` to replace the user's password. Then restart the pipelines with `make up`.
+
+## Tear down after the demo
+
+Delete the cluster with rpk first. Because the iceberg step sets `iceberg_delete=false`, the demo's Iceberg tables stay in AWS Glue. Their files also stay in S3, unless the bucket was deleted along with the cluster. Then run:
+
+```bash
+make byoc-teardown-plan
+```
+
+```bash
+make byoc-teardown
+```
+
+It asks you to type the Glue database name, then deletes:
+- the Glue tables for `<TOPIC_PREFIX>pix_ledger` and `<TOPIC_PREFIX>med_events`, including their `~dlq` tables;
+- each table's files in S3. Only files under `iceberg_rest_catalog_base_location` are deleted; the script skips any table stored somewhere else;
+- the Glue database (`ICEBERG_NAMESPACE`), once it's empty. The shared default database `redpanda` is never deleted.
+
+It reads `.env` and uses your AWS credentials (for example `AWS_PROFILE`), so it works after the cluster is gone. Run it only after the topics are gone: while a topic exists, Redpanda creates its table again. Use `ARGS=--yes` to skip the prompt.

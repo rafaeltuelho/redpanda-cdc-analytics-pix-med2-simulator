@@ -3,7 +3,7 @@ COMPOSE ?= docker-compose
 RPK     ?= rpk -X brokers=localhost:19092 -X registry.hosts=localhost:18081
 SIM      = cd simulator && uv run med2sim.py
 
-.PHONY: up down reset ps logs seed backfill data traffic scam report status topics peek-ledger peek-med
+.PHONY: up down reset ps logs seed backfill data traffic scam report status topics peek-ledger peek-med byoc-plan byoc-setup byoc-teardown-plan byoc-teardown
 
 up:            ## start Postgres, Redpanda, Console and the three CDC pipelines
 	$(COMPOSE) up -d
@@ -49,3 +49,15 @@ peek-ledger:   ## last 5 pix_ledger records, decoded with Schema Registry
 
 peek-med:      ## all med_events records, decoded
 	$(RPK) topic consume med_events -o start --use-schema-registry=value -f '%v\n' -n "$$($(RPK) topic describe med_events -p | awk 'NR>1{s+=$$6} END{print s}')"
+
+byoc-plan:     ## BYOC (M2): preflight checks and the setup plan, changes nothing
+	uv run scripts/byoc_setup.py --dry-run $(ARGS)
+
+byoc-setup:    ## BYOC (M2): Iceberg + Glue, SASL user + ACLs, schemas, Iceberg topics, SQL tables
+	uv run scripts/byoc_setup.py $(ARGS)
+
+byoc-teardown-plan: ## after deleting the cluster: list the Glue tables and S3 files teardown would delete
+	uv run scripts/byoc_setup.py --teardown --dry-run $(ARGS)
+
+byoc-teardown: ## after deleting the cluster: delete the demo's Glue tables and their S3 files
+	uv run scripts/byoc_setup.py --teardown $(ARGS)
