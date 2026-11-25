@@ -372,6 +372,8 @@ The 7 days is the analysis window; the refund stage follows it.
 | **BCB** (also Bacen, BC) | Banco Central do Brasil | Brazil's central bank. Owns and runs Pix, the SPI and the DICT. |
 | **Pix** | (brand name, not an acronym) | Brazil's instant payment scheme (*arranjo de pagamentos*), run by BCB. Settles 24×7 in real time; a payment is final and, as a rule, irreversible. |
 | **SPI** | Sistema de Pagamentos Instantâneos | BCB's real-time gross settlement system that settles Pix payments between institutions, in reais, around the clock. |
+| **RSFN** | Rede do Sistema Financeiro Nacional | Private network linking BCB and the institutions of the Brazilian payment system. Pix messages to and from the SPI travel over it, not the public internet (endpoints end in `.rsfn.net.br`). |
+| **ICOM** | Interface de Comunicação | The SPI's HTTPS interface on the RSFN through which participants send and receive ISO 20022 messages (pacs.008, pacs.004, TRCK.002…). Documented in BCB's *Manual das Interfaces de Comunicação*. |
 | **DICT** | Diretório de Identificadores de Contas Transacionais | BCB's directory of Pix keys and transactional accounts. Also hosts MED: infraction notifications, fraud marks, refund requests and, in MED 2.0, funds recoveries and tracking graphs. |
 | **PSP** | Prestador de Serviços de Pagamento | Payment service provider: any Pix participant that holds accounts (bank, fintech, payment institution). |
 | **PSP do pagador / PSP do recebedor** | payer's PSP / payee's PSP | The sender's institution and the receiver's institution in a given Pix. |
@@ -469,6 +471,7 @@ The 7 days is the analysis window; the refund stage follows it.
 - BCB, [MED 2.0 Circuito Pix, Dia 1 (14 Oct 2025)](https://www.bcb.gov.br/content/estabilidadefinanceira/pix/MED/MED_2-0_Circuito_Pix-Dia_1.pdf) and [Dia 2 (15 Oct 2025)](https://www.bcb.gov.br/content/estabilidadefinanceira/pix/MED/MED_2-0_Circuito_Pix-Dia_2.pdf)
 - BCB, [Voto 7/2026–BCB](https://normativos.bcb.gov.br/Votos/BCB/20267/Voto_do_BC_7_2026.pdf)
 - BCB, [Manual Operacional do DICT](https://www.bcb.gov.br/content/estabilidadefinanceira/pix/Regulamento_Pix/X_ManualOperacionaldoDICT.pdf) and [Manual de Padrões para Iniciação do Pix](https://www.bcb.gov.br/content/estabilidadefinanceira/pix/Regulamento_Pix/II_ManualdePadroesparaIniciacaodoPix.pdf)
+- BCB, [Manual das Interfaces de Comunicação (ICOM)](https://www.bcb.gov.br/content/estabilidadefinanceira/cedsfn/Manual%20das%20Interfaces%20de%20Comunica%C3%A7%C3%A3o-1.12.pdf)
 - BCB, [Relatório anual do SPI 2025](https://www.bcb.gov.br/content/estabilidadefinanceira/relatorios_SPI/relatorio_anual_spi_2025.pdf)
 - BCB Fórum Pix: [GE-Seg presentation (Oct 2025)](https://www.bcb.gov.br/content/estabilidadefinanceira/pix/Forum_Pix_Plenaria/20251002-Forum-Pix_Apresentacao_GE-Seg.pdf), [plenary (Mar 2026)](https://www.bcb.gov.br/content/estabilidadefinanceira/pix/Forum_Pix_Plenaria/20260326-Forum_Pix.pdf)
 - [Resolução BCB nº 493/2025 (LegisWeb)](https://www.legisweb.com.br/legislacao/?id=482817)
