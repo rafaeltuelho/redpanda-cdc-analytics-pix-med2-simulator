@@ -1,0 +1,752 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MED 2.0 Recovery Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#080c14; --panel:#0f1522; --panel2:#131b2b; --line:#1f2a3e; --line2:#2a3852;
+  --text:#e6edf7; --muted:#8a97ad; --dim:#56627a;
+  --aurora:#60a5fa; --vento:#e879f9; --cerrado:#fbbf24;
+  --taint:#ff4d5e; --ni:#22d3ee; --refund:#4ade80; --ice:#818cf8;
+  --mono:'JetBrains Mono',ui-monospace,Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.4 Inter,system-ui,sans-serif}
+body{display:grid;grid-template-rows:auto auto 1fr;height:100vh;overflow:hidden}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;min-height:0;position:relative}
+.ph{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.ph .sp{flex:1}
+.chip{font:500 10.5px var(--mono);padding:2px 7px;border-radius:999px;border:1px solid var(--line2);color:var(--muted);text-transform:none;letter-spacing:0;white-space:nowrap}
+button{font:600 12px Inter,sans-serif;color:var(--text);background:var(--panel2);border:1px solid var(--line2);border-radius:8px;padding:6px 11px;cursor:pointer}
+button:hover{border-color:var(--ni)}
+button.primary{background:var(--ni);color:#06121a;border-color:var(--ni)}
+button.on{border-color:var(--ni);color:var(--ni)}
+.hidden-view{display:none!important}
+
+/* header */
+header{display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#0d1320,#080c14)}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.logo{width:28px;height:28px;border-radius:8px;background:conic-gradient(from 200deg,var(--taint),var(--ni),var(--refund),var(--taint));display:grid;place-items:center;font-weight:700;color:#080c14;flex:none}
+.brand h1{font-size:14px;margin:0;font-weight:700;white-space:nowrap}
+.brand small{display:block;color:var(--muted);font-size:11px;white-space:nowrap}
+.tabs{display:flex;background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:2px}
+.tabs button{border:0;background:none;padding:5px 12px;color:var(--muted)}
+.tabs button.sel{background:#1e2a40;color:var(--text)}
+.stages{display:flex;gap:4px;flex:1;justify-content:center;min-width:0}
+.stage{font-size:11px;padding:4px 8px;border-radius:6px;border:1px solid var(--line);color:var(--dim);transition:.3s;white-space:nowrap}
+.stage.done{color:var(--muted);border-color:var(--line2)}
+.stage.active{color:#080c14;background:var(--ni);border-color:var(--ni);font-weight:600;box-shadow:0 0 16px #22d3ee55}
+.timers{display:flex;gap:6px;margin-left:auto}
+.timer{font:500 11px var(--mono);padding:4px 8px;border-radius:6px;border:1px dashed var(--line2);color:var(--dim);white-space:nowrap}
+.timer.on{border-style:solid;border-color:var(--cerrado);color:var(--cerrado)}
+.controls{display:flex;gap:6px;align-items:center;white-space:nowrap}
+button{white-space:nowrap}
+.timer{text-transform:none;letter-spacing:0}
+
+/* narration */
+.narr{display:flex;align-items:center;gap:14px;padding:8px 16px;border-bottom:1px solid var(--line);background:#0b111c}
+.narr .num{font:700 11px var(--mono);color:#06121a;background:var(--text);border-radius:5px;padding:2px 7px}
+.narr b{font-size:14px;white-space:nowrap}
+.narr span.t{color:var(--muted)}
+.dots{margin-left:auto;display:flex;gap:5px}
+.dots i{width:22px;height:4px;border-radius:2px;background:var(--line2);display:block;cursor:pointer}
+.dots i.on{background:var(--ni)}
+
+/* recovery view */
+#view-rec{display:grid;grid-template-rows:1fr 180px;gap:10px;padding:10px;min-height:0}
+.recmain{display:grid;grid-template-columns:320px 1fr;gap:10px;min-height:0;position:relative}
+.recfoot{display:grid;grid-template-columns:1fr 520px;gap:10px;min-height:0}
+
+/* drawers */
+.drawer{position:absolute;top:0;bottom:0;z-index:5;transition:transform .35s ease,opacity .35s;box-shadow:0 10px 40px #000a}
+.drawer.left{left:0;width:300px;transform:translateX(-110%);opacity:0}
+.drawer.right{right:0;width:420px;transform:translateX(110%);opacity:0}
+.drawer.open{transform:none;opacity:1}
+.drawer .x{margin-left:auto;padding:1px 7px;font-size:11px}
+
+/* flow diagrams */
+svg.flow{width:100%;height:100%;display:block}
+.fbox rect{fill:var(--panel2);stroke:var(--line2);transition:.3s}
+.fbox text{fill:var(--muted);font:600 10px Inter;text-anchor:middle}
+.fbox .sub{font:400 9px var(--mono);fill:var(--dim)}
+.big .fbox text{font-size:14px}
+.big .fbox .sub{font-size:10.5px}
+.fbox.hot rect{stroke:var(--ni);filter:drop-shadow(0 0 7px #22d3ee88)}
+.fbox.hot text{fill:var(--text)}
+.fline{stroke:var(--line2);stroke-width:1.5;fill:none}
+.big .fline{stroke-width:2}
+.fline.wb{stroke-dasharray:4 4;stroke:#22d3ee30}
+.fline.wb.hot{stroke:var(--ni)}
+.fline.ice{stroke:#818cf866}
+.colhead{font:600 10.5px Inter;letter-spacing:.12em;fill:var(--dim);text-anchor:middle}
+.cap{font:400 10.5px var(--mono);fill:var(--dim);text-anchor:middle}
+.flowstats{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px 10px;border-top:1px solid var(--line)}
+.stat{background:var(--panel2);border-radius:8px;padding:6px 8px}
+.stat b{display:block;font:600 14px var(--mono)}
+.stat small{color:var(--dim);font-size:10px}
+
+/* participant column */
+.pcol .seg{display:flex;gap:4px;padding:8px;border-bottom:1px solid var(--line)}
+.pcol .seg button{flex:1;font-size:11.5px;padding:5px}
+.pcol .seg button.sel{border-color:var(--ni);color:var(--ni)}
+.pbody{flex:1;overflow:hidden;display:flex;justify-content:center;align-items:flex-start;padding:12px;min-height:0}
+.phone{width:262px;height:100%;max-height:520px;border-radius:34px;border:8px solid #1b2436;background:#0b1220;position:relative;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 0 0 1px #2a3852,0 20px 50px #0008}
+.phone .notch{position:absolute;top:0;left:50%;transform:translateX(-50%);width:90px;height:18px;background:#1b2436;border-radius:0 0 12px 12px;z-index:2}
+.phone .sb{display:flex;justify-content:space-between;padding:6px 16px 2px;font:600 10px Inter;color:var(--muted)}
+.app{flex:1;display:flex;flex-direction:column;padding:10px 12px;gap:9px;overflow:hidden;animation:pop .35s}
+.apph{display:flex;align-items:center;gap:8px}
+.apph .av{width:26px;height:26px;border-radius:50%;background:var(--aurora);display:grid;place-items:center;font:700 11px Inter;color:#06121a}
+.apph b{font-size:13px}
+.apph small{display:block;color:var(--dim);font-size:10px}
+.bal{background:linear-gradient(135deg,#1d3a66,#14243f);border-radius:14px;padding:12px}
+.bal small{color:#9fb7da;font-size:10px}
+.bal b{display:block;font:600 20px var(--mono);margin-top:2px}
+.card2{background:#121b2c;border:1px solid var(--line);border-radius:12px;padding:10px}
+.card2 h4{margin:0 0 6px;font-size:12px}
+.row{display:flex;justify-content:space-between;gap:8px;font-size:11px;padding:4px 0;border-bottom:1px solid #18223a}
+.row:last-child{border:0}
+.row span:last-child{font-family:var(--mono)}
+.neg{color:#fca5a5}.pos{color:var(--refund)}
+.pill{display:inline-block;font:600 10px Inter;padding:2px 8px;border-radius:999px;background:#1e2a40;color:var(--muted)}
+.pill.red{background:#3a1520;color:#fecdd3}.pill.cy{background:#0f2f38;color:#a5f3fc}.pill.gr{background:#11321f;color:#bbf7d0}
+.bigbtn{background:var(--taint);color:#fff;border:0;border-radius:10px;padding:9px;font-weight:700;text-align:center;font-size:12px}
+.bigbtn.ok{background:var(--refund);color:#05210f}
+.steps2{display:flex;flex-direction:column;gap:6px;font-size:11px}
+.steps2 div{display:flex;gap:7px;align-items:center;color:var(--dim)}
+.steps2 div.d{color:var(--muted)}.steps2 div.a{color:var(--text);font-weight:600}
+.steps2 i{width:8px;height:8px;border-radius:50%;background:var(--line2);flex:none}
+.steps2 .d i{background:var(--refund)}.steps2 .a i{background:var(--ni);box-shadow:0 0 6px var(--ni)}
+.analysts{width:100%;display:flex;flex-direction:column;gap:8px;overflow:auto;animation:pop .35s}
+.bo{background:#0b111c;border:1px solid var(--line2);border-radius:10px;overflow:hidden}
+.bo .boh{display:flex;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid var(--line);font-size:11px;font-weight:600}
+.bo .boh i{width:8px;height:8px;border-radius:2px}
+.ni{padding:8px 10px;font-size:11px;border-bottom:1px solid #141c2b}
+.ni:last-child{border:0}
+.ni .l1{display:flex;justify-content:space-between;font-family:var(--mono)}
+.ni .l2{display:flex;justify-content:space-between;color:var(--muted);margin-top:3px;align-items:center}
+.ni .act{display:flex;gap:5px;margin-top:6px}
+.ni .act button{font-size:10.5px;padding:3px 8px}
+.ni .act button.rej{border-color:#f9731688;color:#fdba74}
+.st-RECEIVED{color:var(--muted)}.st-BLOCKED{color:var(--ni)}.st-AGREED{color:var(--refund)}.st-DISAGREED{color:#fb923c}.st-REFUNDED{color:var(--refund)}
+.boempty{color:var(--dim);font-size:11px;padding:10px}
+
+/* graph */
+#graph{width:100%;height:100%;display:block}
+.lane rect{fill:#0c121e}
+.lane text{font:600 12px Inter;letter-spacing:.04em}
+.lane .isp{font:400 10.5px var(--mono);fill:var(--dim)}
+.noise circle{fill:#2a3852}
+.nline{stroke:#33415c;stroke-width:1;fill:none;opacity:.7}
+.node{transition:opacity .4s}
+.node.hidden,.edge.hidden,.elabel.hidden{opacity:0;pointer-events:none}
+.node .card{fill:var(--panel2);stroke:var(--line2);stroke-width:1.2;transition:.3s}
+.node .nid{font:500 11.5px var(--mono);fill:var(--text)}
+.node .nst{font:500 11px Inter;fill:var(--muted)}
+.node .ntag{font:700 10px var(--mono);fill:var(--dim)}
+.node.victim .card{stroke:var(--aurora);stroke-width:2;filter:drop-shadow(0 0 8px #60a5fa66)}
+.node.tainted .card{stroke:var(--taint);filter:drop-shadow(0 0 8px #ff4d5e55)}
+.node.blocked .card{stroke:var(--ni);filter:drop-shadow(0 0 10px #22d3ee77)}
+.node.blocked .nst{fill:var(--ni)}
+.node.refunded .card{stroke:var(--refund);filter:drop-shadow(0 0 10px #4ade8077)}
+.node.refunded .nst{fill:var(--refund)}
+.node.depri{opacity:.45}
+.node.rejected .card{stroke:#f97316;stroke-dasharray:4 3}
+.node.rejected .nst{fill:#f97316}
+.node.disc{opacity:.5}
+.badge rect{fill:#1a2335;stroke:var(--line2)}
+.badge text{font:500 9.5px Inter;fill:var(--muted)}
+.badge.hist rect{fill:#1b1d3a;stroke:#818cf866}
+.badge.hist text{fill:#c7d2fe}
+.badge.warn rect{fill:#2a1720;stroke:#ff4d5e66}
+.badge.warn text{fill:#fecdd3}
+.edge{fill:none;stroke:#46557a;stroke-width:1.8;transition:stroke .4s,opacity .4s}
+.edge.tainted{stroke:var(--taint);stroke-width:2.6}
+.edge.inflight{stroke:var(--taint);stroke-dasharray:6 6;animation:dash 1s linear infinite}
+.edge.depri{stroke:#3a465f;stroke-dasharray:2 5}
+.edge.disc{opacity:.35}
+.edge.refund{stroke:var(--refund);stroke-width:2;stroke-dasharray:5 5;animation:dash .8s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-24}}
+@keyframes pop{from{opacity:0;transform:translateY(-6px)}}
+.elabel rect{fill:#0b111c;stroke:var(--line2)}
+.elabel text{font:600 10.5px var(--mono);fill:var(--muted)}
+.elabel.tainted rect{stroke:#ff4d5e88}.elabel.tainted text{fill:#ffb3bb}
+.elabel.depri text{fill:var(--dim)}
+.cash circle{fill:#1a1220;stroke:#ff4d5e66}
+.cash text{font:600 10px Inter;fill:#fecdd3;text-anchor:middle}
+.legend{display:flex;gap:12px;padding:6px 12px;border-top:1px solid var(--line);font-size:11px;color:var(--muted);flex-wrap:wrap}
+.legend i{display:inline-block;width:18px;height:0;border-top:2px solid;vertical-align:middle;margin-right:5px}
+#lastq{cursor:pointer;color:var(--text);border-color:#f472b666}
+#lastq:hover{border-color:#f472b6}
+
+/* inspector */
+.params{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:10px;border-bottom:1px solid var(--line)}
+.param{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+.param small{display:block;color:var(--dim);font:500 9.5px var(--mono)}
+.param b{font:600 12px var(--mono)}
+#queries{flex:1;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:8px}
+.q{border:1px solid var(--line2);border-radius:10px;background:#0b111c;animation:pop .35s ease}
+.qh{display:flex;gap:6px;align-items:center;padding:7px 9px;border-bottom:1px solid var(--line)}
+.qh b{font-size:12px}.qh .sp{flex:1}
+.q pre{margin:0;padding:8px 10px;font:11px/1.5 var(--mono);color:#c4cede;white-space:pre-wrap}
+.q pre .k{color:#f472b6}.q pre .s{color:#86efac}.q pre .n{color:#fbbf24}.q pre .c{color:var(--dim)}
+.qm{display:flex;gap:6px;padding:0 9px 8px;flex-wrap:wrap}
+.chip.live{color:#7dd3fc;border-color:#7dd3fc55}
+.chip.ice{color:#c7d2fe;border-color:#818cf866}
+.chip.ms{color:var(--text)}
+.empty{color:var(--dim);text-align:center;padding:30px 10px;font-size:12px}
+
+/* ticker + score */
+.ticker{flex:1;overflow:hidden;font:11px/1 var(--mono)}
+.tr{display:grid;grid-template-columns:64px 66px 56px 132px 1fr;gap:8px;padding:5px 12px;border-bottom:1px solid #141c2b;align-items:center;animation:pop .3s}
+.tr.noise{opacity:.42}
+.tr .b{font-weight:600}
+.op-INSERT{color:#86efac}.op-UPDATE{color:#fbbf24}
+.score{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:10px}
+.kpi{background:var(--panel2);border-radius:10px;padding:8px 10px}
+.kpi small{color:var(--dim);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}
+.kpi b{display:block;font:600 20px var(--mono);margin-top:2px}
+.kpi.blk b{color:var(--ni)}.kpi.rec b{color:var(--refund)}
+.bar{margin:0 10px 10px;position:relative;height:30px}
+.bar .track{position:absolute;left:0;right:0;top:9px;height:12px;border-radius:6px;background:#1a2335;overflow:hidden}
+.bar .fill{height:100%;width:0;background:linear-gradient(90deg,#16a34a,var(--refund));transition:width .8s}
+.mk{position:absolute;top:0;height:30px;border-left:1px dashed var(--muted);font:500 9.5px var(--mono);color:var(--muted);padding-left:4px;white-space:nowrap}
+.bar .pct{position:absolute;right:0;top:-14px;font:600 11px var(--mono);color:var(--refund)}
+
+/* architecture view */
+#view-arch{display:grid;grid-template-columns:1fr 360px;grid-template-rows:1fr 170px;gap:10px;padding:10px;min-height:0}
+#view-arch .archmain{grid-row:1/3}
+.comps{overflow:auto;padding:10px;display:flex;flex-direction:column;gap:8px}
+.comp{border:1px solid var(--line2);border-radius:10px;padding:9px 11px;background:#0b111c;transition:.3s}
+.comp.hot{border-color:var(--ni);box-shadow:0 0 14px #22d3ee33}
+.comp h4{margin:0 0 4px;font-size:12.5px;display:flex;align-items:center;gap:7px}
+.comp h4 i{width:9px;height:9px;border-radius:3px}
+.comp ul{margin:0;padding-left:16px;color:var(--muted);font-size:11.5px}
+.comp code{font-family:var(--mono);font-size:10.5px;color:#c4cede}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="logo">M</div>
+    <div><h1>MED 2.0 Recovery Console</h1><small id="recid">Redpanda CDC · Iceberg · SQL — no open recovery</small></div>
+  </div>
+  <div class="tabs"><button id="tab-rec" class="sel">Recovery</button><button id="tab-arch">Architecture</button></div>
+  <div class="stages" id="stages"></div>
+  <div class="controls">
+    <button id="b-flow" title="Data flow drawer (F)">Flow</button>
+    <button id="b-sql" title="SQL inspector drawer (Q)">SQL <span id="qcount" class="chip" style="padding:0 5px">0</span></button>
+    <button id="prev">◀</button>
+    <button class="primary" id="next">Next ▶</button>
+  </div>
+</header>
+
+<div class="narr">
+  <span class="num" id="snum">1/7</span><b id="stitle"></b><span class="t" id="stext"></span>
+  <div class="dots" id="dots"></div>
+</div>
+
+<!-- ============ Recovery view ============ -->
+<div id="view-rec">
+  <div class="recmain">
+    <section class="panel pcol">
+      <div class="seg"><button id="pv-victim" class="sel">Victim · Aurora app</button><button id="pv-bank">Bank analysts</button></div>
+      <div class="pbody" id="pbody"></div>
+    </section>
+
+    <section class="panel">
+      <div class="ph">Money trail<span class="sp"></span><span class="chip" id="lastq" title="Open SQL inspector">no queries yet</span><span class="chip" id="hopchip">hop 0</span></div>
+      <svg id="graph" viewBox="0 0 960 540" preserveAspectRatio="xMidYMid meet"></svg>
+      <div class="legend">
+        <span><i style="border-color:#46557a"></i>Pix transfer</span>
+        <span><i style="border-color:var(--taint)"></i>traced (tainted)</span>
+        <span><i style="border-color:var(--taint);border-top-style:dashed"></i>in flight</span>
+        <span><i style="border-color:#3a465f;border-top-style:dotted"></i>not prioritized</span>
+        <span><i style="border-color:var(--ni)"></i>blocked (CDC-confirmed)</span>
+        <span><i style="border-color:var(--refund);border-top-style:dashed"></i>refund</span>
+      </div>
+    </section>
+
+    <section class="panel drawer left" id="d-flow">
+      <div class="ph">Data flow<span class="chip">coordinator view</span><button class="x" data-close="d-flow">✕</button></div>
+      <svg class="flow" id="flow-mini" viewBox="0 0 290 470" preserveAspectRatio="xMidYMid meet"></svg>
+      <div class="flowstats">
+        <div class="stat"><b class="s-evs">0</b><small>CDC events / s</small></div>
+        <div class="stat"><b class="s-ice">0</b><small>rows in Iceberg</small></div>
+      </div>
+    </section>
+
+    <section class="panel drawer right" id="d-sql">
+      <div class="ph">Redpanda SQL · query inspector<span class="chip">INTERACTIVE</span><button class="x" data-close="d-sql">✕</button></div>
+      <div class="params">
+        <div class="param"><small>MinTransactionAmount</small><b>R$ 50</b></div>
+        <div class="param"><small>MaxTransactions</small><b>20</b></div>
+        <div class="param"><small>HopWindow</small><b>6 h</b></div>
+        <div class="param"><small>MaxHops</small><b>5</b></div>
+      </div>
+      <div id="queries"><div class="empty">Queries the recovery engine runs appear here.</div></div>
+    </section>
+  </div>
+
+  <div class="recfoot">
+    <section class="panel">
+      <div class="ph">CDC events · postgres_cdc → pix_ledger / med_events<span class="sp"></span><span class="chip">3 pipelines</span></div>
+      <div class="ticker" id="ticker1"></div>
+    </section>
+    <section class="panel">
+      <div class="ph">Recovery scoreboard<span class="sp"></span><span class="timer" id="t-analysis">Análise ≤ 7 d</span><span class="timer" id="t-refund">Devolução ≤ 72 h</span><span class="chip" id="recstatus">–</span></div>
+      <div class="score">
+        <div class="kpi"><small>Contested</small><b id="k-con">R$ 0</b></div>
+        <div class="kpi blk"><small>Blocked</small><b id="k-blk">R$ 0</b></div>
+        <div class="kpi rec"><small>Recovered</small><b id="k-rec">R$ 0</b></div>
+      </div>
+      <div class="bar">
+        <div class="track"><div class="fill" id="fill"></div></div>
+        <div class="mk" style="left:5%">MED 1.0 here: 5%</div>
+        <span class="pct" id="pct">0%</span>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- ============ Architecture view ============ -->
+<div id="view-arch" class="hidden-view">
+  <section class="panel archmain">
+    <div class="ph">Architecture · live<span class="sp"></span><span class="chip">same events as the Recovery view</span></div>
+    <svg class="flow big" id="flow-big" viewBox="0 0 1100 570" preserveAspectRatio="xMidYMid meet"></svg>
+    <div class="flowstats" style="grid-template-columns:repeat(4,1fr)">
+      <div class="stat"><b class="s-evs">0</b><small>CDC events / s</small></div>
+      <div class="stat"><b class="s-ice">0</b><small>rows in Iceberg</small></div>
+      <div class="stat"><b class="s-lag">–</b><small>Iceberg commit lag</small></div>
+      <div class="stat"><b>6 h</b><small>topic retention</small></div>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="ph">Components</div>
+    <div class="comps" id="comps">
+      <div class="comp" data-ids="pg_aurora pg_vento pg_cerrado"><h4><i style="background:var(--aurora)"></i>Bank ledgers · Postgres ×3</h4><ul><li><code>ledger_entries</code>, <code>funds_recoveries</code>, <code>infraction_reports</code></li><li>Logical replication on; apps untouched</li></ul></div>
+      <div class="comp" data-ids="cn_aurora cn_vento cn_cerrado"><h4><i style="background:var(--ni)"></i>Redpanda Connect · 3 pipelines</h4><ul><li><code>postgres_cdc</code> → flatten (Bloblang)</li><li>enrich: <code>sql_select</code> + cache (account age, KYC)</li><li>route by table → <code>schema_registry_encode</code></li></ul></div>
+      <div class="comp" data-ids="t_ledger t_med"><h4><i style="background:#f472b6"></i>Topics · Iceberg-enabled</h4><ul><li><code>pix_ledger</code> keyed by E2E ID</li><li><code>med_events</code> keyed by recovery ID</li><li>6 h retention: history only lives in Iceberg</li></ul></div>
+      <div class="comp" data-ids="ice"><h4><i style="background:var(--ice)"></i>Iceberg tables</h4><ul><li>Parquet in S3, AWS Glue REST catalog</li><li>90 days of Pix + past MED cases</li></ul></div>
+      <div class="comp" data-ids="sql"><h4><i style="background:#f472b6"></i>Redpanda SQL</h4><ul><li>One <code>SELECT</code> spans live topic + Iceberg</li><li>Postgres wire; read-only; no recursive CTEs → one query per hop</li></ul></div>
+      <div class="comp" data-ids="ui"><h4><i style="background:var(--refund)"></i>Recovery console</h4><ul><li>FastAPI + React; plays DICT/GRAF</li><li>Writes NIs, blocks, refunds to bank Postgres → back via CDC</li></ul></div>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="ph">CDC events</div>
+    <div class="ticker" id="ticker2"></div>
+  </section>
+</div>
+
+<script>
+const NS='http://www.w3.org/2000/svg';
+const $=id=>document.getElementById(id);
+const el=(tag,attrs={},parent)=>{const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e};
+const brl=c=>'R$ '+Math.round(c).toLocaleString('pt-BR');
+const BANKS=['aurora','vento','cerrado'];
+const BANK={aurora:{name:'Banco Aurora',ispb:'11111111',hex:'#60a5fa'},
+            vento:{name:'Fintech Vento',ispb:'22222222',hex:'#e879f9'},
+            cerrado:{name:'Banco Cerrado',ispb:'33333333',hex:'#fbbf24'}};
+const S={step:0,token:0,fast:false,reject:false,view:'rec',pview:'victim'};
+
+function particle(svg,path,color,dur=900,r=3.2){
+  return new Promise(res=>{
+    const c=el('circle',{r,fill:color,style:`filter:drop-shadow(0 0 4px ${color})`},svg);
+    const L=path.getTotalLength();const t0=performance.now();
+    (function f(t){const k=Math.min(1,(t-t0)/dur);const p=path.getPointAtLength(L*k);c.setAttribute('cx',p.x);c.setAttribute('cy',p.y);
+      if(k<1)requestAnimationFrame(f);else{c.remove();res()}})(t0);
+  });
+}
+
+/* ---------------- Flow diagrams (mini drawer + big architecture view) ---------------- */
+function makeFlow(svg,P,boxes,wbD,extras){
+  const fl=(a,b,cls='fline')=>el('path',{d:`M${P[a]} L${P[b]}`,class:cls},svg);
+  if(extras)extras(svg);
+  BANKS.forEach(b=>{fl('pg_'+b,'cn_'+b);fl('cn_'+b,'t_ledger');fl('cn_'+b,'t_med')});
+  fl('t_ledger','ice','fline ice');fl('t_med','ice','fline ice');fl('ice','sql','fline ice');
+  fl('t_ledger','sql');fl('t_med','sql');fl('sql','ui');
+  const wb={};BANKS.forEach(b=>wb[b]=el('path',{d:wbD(b),class:'fline wb'},svg));
+  const G={};
+  for(const id in boxes){const [label,sub,w,h]=boxes[id];const [x,y]=P[id];const g=el('g',{class:'fbox'},svg);
+    el('rect',{x:x-w/2,y:y-h/2,width:w,height:h,rx:9},g);
+    const t=el('text',{x,y:sub?y-3:y+4},g);t.textContent=label;
+    if(sub){const s=el('text',{x,y:y+(h>50?15:10),class:'sub'},g);s.textContent=sub}
+    if(id.startsWith('pg_'))g.querySelector('rect').style.stroke=BANK[id.slice(3)].hex+'99';
+    G[id]=g;}
+  const rc={};const route=pts=>{const k=pts.join();return rc[k]||(rc[k]=el('path',{d:'M'+pts.map(p=>P[p]).join(' L'),fill:'none',stroke:'none'},svg))};
+  const big=svg.classList.contains('big');
+  return{
+    hot:ids=>{for(const id in G)G[id].classList.toggle('hot',ids.includes(id))},
+    wb:on=>Object.values(wb).forEach(p=>p.classList.toggle('hot',on)),
+    event:(bank,topic)=>{const t=topic==='ledger'?'t_ledger':'t_med';
+      particle(svg,route(['pg_'+bank,'cn_'+bank,t,'sql','ui']),BANK[bank].hex,big?1800:1400,big?3.6:2.6);
+      if(Math.random()<.35)particle(svg,route([t,'ice']),'#818cf8',big?1100:900,big?3:2.2)},
+    pulse:b=>particle(svg,wb[b],'#22d3ee',big?1100:700,big?4:3),
+  };
+}
+const MINI_P={pg_aurora:[55,40],pg_vento:[145,40],pg_cerrado:[235,40],cn_aurora:[55,122],cn_vento:[145,122],cn_cerrado:[235,122],
+  t_ledger:[95,210],t_med:[195,210],ice:[75,305],sql:[195,335],ui:[145,430]};
+const mini=makeFlow($('flow-mini'),MINI_P,{
+  pg_aurora:['Aurora','postgres',72,34],pg_vento:['Vento','postgres',72,34],pg_cerrado:['Cerrado','postgres',72,34],
+  cn_aurora:['Connect','postgres_cdc',72,34],cn_vento:['Connect','postgres_cdc',72,34],cn_cerrado:['Connect','postgres_cdc',72,34],
+  t_ledger:['pix_ledger','topic',84,34],t_med:['med_events','topic',84,34],ice:['Iceberg','S3 · Glue REST',96,40],
+  sql:['Redpanda SQL','live + history',104,40],ui:['Console','FastAPI · React',96,36]},
+  b=>`M193,430 L280,430 L280,12 L${MINI_P['pg_'+b][0]},12 L${MINI_P['pg_'+b][0]},23`);
+const BIG_P={pg_aurora:[100,120],pg_vento:[100,280],pg_cerrado:[100,440],cn_aurora:[335,120],cn_vento:[335,280],cn_cerrado:[335,440],
+  t_ledger:[575,200],t_med:[575,360],sql:[805,280],ice:[805,465],ui:[1010,280]};
+const bigF=makeFlow($('flow-big'),BIG_P,{
+  pg_aurora:['Banco Aurora','postgres · ledger',150,62],pg_vento:['Fintech Vento','postgres · ledger',150,62],pg_cerrado:['Banco Cerrado','postgres · ledger',150,62],
+  cn_aurora:['Connect · aurora','cdc → enrich → route',176,62],cn_vento:['Connect · vento','cdc → enrich → route',176,62],cn_cerrado:['Connect · cerrado','cdc → enrich → route',176,62],
+  t_ledger:['pix_ledger','Iceberg on · 6 h',160,58],t_med:['med_events','Iceberg on · 6 h',160,58],
+  sql:['Redpanda SQL','live + history · pg wire',180,64],ice:['Iceberg tables','S3 Parquet · Glue REST',180,62],ui:['Console','FastAPI · React',140,62]},
+  b=>`M1010,311 L1010,548 L28,548 L28,${BIG_P['pg_'+b][1]} L25,${BIG_P['pg_'+b][1]}`,
+  svg=>{[['SOURCES · EACH BANK',100],['REDPANDA CONNECT',335],['TOPICS',575],['REDPANDA SQL',805],['APP',1010]].forEach(([t,x])=>{const e=el('text',{x,y:40,class:'colhead'},svg);e.textContent=t});
+    const c=el('text',{x:520,y:564,class:'cap',fill:'#22d3ee'},svg);c.textContent='write-back: NIs · blocks · refunds → bank Postgres → CDC';});
+const FLOWS=[mini,bigF];
+let hotIds=[];
+function hot(ids){hotIds=ids;FLOWS.forEach(f=>f.hot(ids));document.querySelectorAll('.comp').forEach(c=>c.classList.toggle('hot',c.dataset.ids.split(' ').some(i=>ids.includes(i))))}
+function wbHot(on){FLOWS.forEach(f=>f.wb(on))}
+function flowEvent(b,t){if(!S.fast)FLOWS.forEach(f=>f.event(b,t))}
+function wbPulse(b){if(!S.fast)FLOWS.forEach(f=>f.pulse(b))}
+
+/* ---------------- Graph ---------------- */
+const G=$('graph');
+const LANES=[['aurora',20,180],['vento',180,360],['cerrado',360,540]];
+LANES.forEach(([b,y0,y1],i)=>{
+  const g=el('g',{class:'lane'},G);
+  el('rect',{x:0,y:y0+2,width:960,height:y1-y0-4,rx:10,style:i%2?'fill:#0d1420':''},g);
+  el('rect',{x:0,y:y0+2,width:3,height:y1-y0-4,fill:BANK[b].hex},g);
+  const t=el('text',{x:14,y:y0+21,fill:BANK[b].hex},g);t.textContent=BANK[b].name.toUpperCase();
+  const s=el('text',{x:22+BANK[b].name.length*8.6,y:y0+21,class:'isp'},g);s.textContent='ISPB '+BANK[b].ispb;
+});
+const noiseG=el('g',{class:'noise'},G);const noiseDots=[];
+for(let i=0;i<34;i++){const ln=LANES[i%3];const x=30+Math.random()*900,y=ln[1]+34+Math.random()*(ln[2]-ln[1]-44);
+  noiseDots.push([x,y]);el('circle',{cx:x,cy:y,r:2.2},noiseG)}
+const edgeG=el('g',{},G),labelG=el('g',{},G),nodeG=el('g',{},G),refundG=el('g',{},G);
+const ST0={victim:'Victim',m1:'received R$ 5.000',m2:'received R$ 3.000',m3:'received R$ 1.500',m4:'received R$ 2.500',shop:'received R$ 450'};
+const NODES={
+  victim:{bank:'aurora',x:95,y:112,id:'AUR-118204'},m1:{bank:'vento',x:300,y:270,id:'VEN-000417'},
+  m3:{bank:'vento',x:545,y:300,id:'VEN-003391'},m2:{bank:'cerrado',x:545,y:405,id:'CER-001982'},
+  shop:{bank:'cerrado',x:545,y:488,id:'CER-000088'},m4:{bank:'aurora',x:745,y:100,id:'AUR-120577'}};
+const W=144,H=52;
+for(const k in NODES){
+  const n=NODES[k];const g=el('g',{class:'node hidden',transform:`translate(${n.x},${n.y})`},nodeG);
+  el('rect',{x:-W/2,y:-H/2,width:W,height:H,rx:9,class:'card'},g);
+  el('rect',{x:-W/2+1,y:-H/2+8,width:3,height:H-16,rx:1.5,fill:BANK[n.bank].hex},g);
+  const a=el('text',{x:-W/2+12,y:-5,class:'nid'},g);a.textContent=n.id;
+  n.stEl=el('text',{x:-W/2+12,y:13,class:'nst'},g);n.tagEl=el('text',{x:W/2-9,y:-5,class:'ntag','text-anchor':'end'},g);
+  n.g=g;n.badges=el('g',{transform:`translate(${-W/2},${H/2+5})`},g);n.nb=0;
+}
+const cash=el('g',{class:'cash node hidden',transform:'translate(905,182)'},nodeG);
+el('circle',{r:24},cash);const ct=el('text',{y:-2},cash);ct.textContent='CASH';const ct2=el('text',{y:10},cash);ct2.textContent='OUT';
+const EDGES={root:['victim','m1',500000],a:['m1','m2',300000],b:['m1','m3',150000],c:['m1','shop',45000],d:['m2','m4',250000],e:['m4','cash',100000]};
+function anchor(k,side){if(k==='cash')return[905+(side==='in'?-24:24),182];const n=NODES[k];return[n.x+(side==='out'?W/2:-W/2),n.y]}
+for(const k in EDGES){
+  const [s,t,amt]=EDGES[k];const [x1,y1]=anchor(s,'out'),[x2,y2]=anchor(t,'in');const dx=Math.max(40,(x2-x1)*.5);
+  const p=el('path',{d:`M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}`,class:'edge hidden'},edgeG);
+  const m=p.getPointAtLength(p.getTotalLength()/2);
+  const lg=el('g',{class:'elabel hidden',transform:`translate(${m.x},${m.y})`},labelG);
+  const r=el('rect',{x:-34,y:-9,width:68,height:18,rx:9},lg);const tx=el('text',{y:3.5,'text-anchor':'middle'},lg);
+  EDGES[k]={s,t,amt,p,lg,r,tx};
+}
+function setLabel(k,txt){const e=EDGES[k];e.tx.textContent=txt;const w=Math.max(68,txt.length*6.5+16);e.r.setAttribute('x',-w/2);e.r.setAttribute('width',w)}
+const show=k=>(k==='cash'?cash:NODES[k].g).classList.remove('hidden');
+const ncls=(k,...c)=>NODES[k].g.classList.add(...c);
+function ecls(k,...c){const e=EDGES[k];e.p.classList.remove('hidden');e.lg.classList.remove('hidden');e.p.classList.add(...c);e.lg.classList.add(...c.filter(x=>x!=='inflight'))}
+function badge(k,text,kind=''){
+  const n=NODES[k];const w=text.length*5.3+14;let x=0;n.badges.querySelectorAll('g').forEach(b=>x+=+b.dataset.w+4);
+  if(x+w>W+60){x=0;n.nb++}
+  const g=el('g',{class:'badge '+kind,transform:`translate(${x},${n.nb*19})`},n.badges);g.dataset.w=w;
+  el('rect',{width:w,height:16,rx:8},g);const t=el('text',{x:7,y:11.5},g);t.textContent=text;
+}
+function graphNoise(){
+  if(S.fast||S.view!=='rec')return;
+  const a=noiseDots[Math.floor(Math.random()*noiseDots.length)],b=noiseDots[Math.floor(Math.random()*noiseDots.length)];if(a===b)return;
+  const p=el('path',{d:`M${a} Q${(a[0]+b[0])/2},${Math.min(a[1],b[1])-30} ${b}`,class:'nline'},noiseG);
+  particle(G,p,'#6b7a99',900,2).then(()=>p.remove());
+}
+
+/* ---------------- Ticker / inspector / score ---------------- */
+let clock=new Date('2026-11-24T14:01:30');
+const fmtT=d=>d.toTimeString().slice(0,8);
+function tick(bank,op,table,detail,noise=false){
+  const html=`<span style="color:var(--dim)">${fmtT(clock)}</span><span class="b" style="color:${BANK[bank].hex}">${bank}</span><span class="op-${op}">${op}</span><span>${table}</span><span style="color:var(--muted);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${detail}</span>`;
+  ['ticker1','ticker2'].forEach(id=>{const row=document.createElement('div');row.className='tr'+(noise?' noise':'');row.innerHTML=html;
+    const T=$(id);T.prepend(row);while(T.children.length>12)T.lastChild.remove()});
+  flowEvent(bank,table==='ledger_entries'?'ledger':'med');
+}
+const hl=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;')
+  .replace(/(--[^\n]*)/g,'<span class="c">$1</span>').replace(/('[^']*')/g,'<span class="s">$1</span>')
+  .replace(/\b(SELECT|FROM|WHERE|AND|OR|JOIN|LEFT|ON|IN|AS|GROUP BY|SUM|COUNT|DISTINCT|CASE|WHEN|THEN|ELSE|END|INTERVAL|NOW|MIN)\b/g,'<span class="k">$1</span>')
+  .replace(/\b(\d{3,})\b/g,'<span class="n">$1</span>');
+let qn=0;
+function query(title,sql,ms,rows,src){
+  const Q=$('queries');const e=Q.querySelector('.empty');if(e)e.remove();
+  const d=document.createElement('div');d.className='q';
+  d.innerHTML=`<div class="qh"><b>${title}</b><span class="sp"></span><span class="chip ms">${ms} ms</span><span class="chip">${rows} rows</span></div><pre>${hl(sql)}</pre><div class="qm">${src.map(s=>`<span class="chip ${s[0]}">${s[1]}</span>`).join('')}</div>`;
+  Q.prepend(d);qn++;$('qcount').textContent=qn;$('lastq').textContent=`SQL · ${title} · ${ms} ms`;
+}
+const K={con:0,blk:0,rec:0};
+function score(){
+  $('k-con').textContent=brl(K.con);$('k-blk').textContent=brl(K.blk);$('k-rec').textContent=brl(K.rec);
+  const p=K.con?K.rec/K.con*100:0;$('fill').style.width=p+'%';$('pct').textContent=Math.round(p)+'%';
+  if(S.pview==='victim'&&(S.ph==='tracing'||S.ph==='refunds'))renderPhone();
+}
+function countTo(key,target,dur=700){
+  if(S.fast){K[key]=target;score();return}
+  const from=K[key],t0=performance.now();
+  (function f(t){const k=Math.min(1,(t-t0)/dur);K[key]=from+(target-from)*k;score();if(k<1)requestAnimationFrame(f)})(t0);
+}
+
+/* ---------------- Participants: victim app + bank analysts ---------------- */
+let NI={},REFUNDS=[];
+function setPview(v){S.pview=v;$('pv-victim').classList.toggle('sel',v==='victim');$('pv-bank').classList.toggle('sel',v==='bank');renderP()}
+function renderP(){S.pview==='victim'?renderPhone():renderAnalysts()}
+function phone(state){S.ph=state;if(S.pview==='victim')renderPhone()}
+function renderPhone(){
+  const hdr=`<div class="apph"><div class="av">A</div><div><b>Banco Aurora</b><small>Ana · ag 0001 · AUR-118204</small></div></div>`;
+  const stg=a=>`<div class="steps2">${['Recovery opened','Tracing the money','Blocking funds','Banks analysing (≤ 7 d)','Refunds'].map((s,i)=>`<div class="${i<a?'d':i===a?'a':''}"><i></i>${s}</div>`).join('')}</div>`;
+  const body={
+    home:`${hdr}<div class="bal"><small>Balance</small><b>R$ 12.480</b></div>
+      <div class="card2"><h4>Recent</h4><div class="row"><span>Pix · Mercado Sol</span><span class="neg">−R$ 86</span></div><div class="row"><span>Salary</span><span class="pos">+R$ 6.200</span></div><div class="row"><span>Pix · Maria L.</span><span class="neg">−R$ 120</span></div></div>
+      <div class="card2" style="font-size:11px;color:var(--muted)">Found a great deal on a phone at <b style="color:var(--text)">Loja EletroTop</b>… pay with Pix?</div>`,
+    sent:`${hdr}<div class="card2" style="text-align:center"><div style="font-size:26px">✓</div><h4>Pix sent</h4><div style="font:600 22px var(--mono)">R$ 5.000</div><div style="color:var(--muted);font-size:11px;margin-top:4px">to Loja EletroTop · Fintech Vento<br>E2E…a91f · 14:02:10</div></div>
+      <div class="card2" style="font-size:11px;color:var(--muted)">14:20 · seller stopped replying. Website offline.</div><div class="bigbtn">Report a scam (MED)</div>`,
+    report:`${hdr}<div class="card2"><h4>Contest this Pix</h4><div class="row"><span>Transaction</span><span>E2E…a91f</span></div><div class="row"><span>Amount</span><span>R$ 5.000</span></div><div class="row"><span>Reason</span><span>Fake seller</span></div></div>
+      ${S.recOpen?`<div class="card2" style="border-color:#22d3ee66"><span class="pill cy">Funds recovery opened</span><div style="font:500 11px var(--mono);margin-top:6px">REC-2026-11-0042</div><div style="font-size:11px;color:var(--muted);margin-top:4px">We'll follow your money beyond the first account.</div></div>`:'<div class="bigbtn">Submit report</div>'}`,
+    tracing:`${hdr}<div class="card2"><h4>REC-2026-11-0042</h4>${stg(S.vstage||1)}</div>
+      <div class="bal"><small>Blocked so far</small><b>${brl(K.blk)}</b></div>
+      <div class="card2" style="font-size:11px;color:var(--muted)">3 institutions involved · ${S.hops||0} hops traced</div>`,
+    refunds:`${hdr}<div class="card2"><h4>MED refunds</h4>${REFUNDS.length?REFUNDS.map(r=>`<div class="row"><span>Devolução MED · ${r[0]}</span><span class="pos">+${brl(r[1])}</span></div>`).join(''):'<div class="row"><span style="color:var(--dim)">waiting for first refund…</span><span></span></div>'}</div>
+      <div class="bal" style="background:linear-gradient(135deg,#134e2c,#0f2a1c)"><small>Recovered</small><b>${brl(K.rec)} <span style="font-size:12px;color:#bbf7d0">of R$ 5.000</span></b></div>
+      ${S.closed?`<div class="bigbtn ok">Recovery closed</div>`:stg(4)}`,
+  }[S.ph||'home'];
+  $('pbody').innerHTML=`<div class="phone"><div class="notch"></div><div class="sb"><span>14:${String(clock.getMinutes()).padStart(2,'0')}</span><span>5G ▮▮▮</span></div><div class="app">${body}</div></div>`;
+}
+function renderAnalysts(){
+  const by={aurora:[],vento:[],cerrado:[]};for(const k in NI)by[NI[k].bank].push([k,NI[k]]);
+  const html=['vento','cerrado','aurora'].map(b=>`<div class="bo"><div class="boh"><i style="background:${BANK[b].hex}"></i>${BANK[b].name} · MED back-office<span style="margin-left:auto;color:var(--dim);font-weight:400">${by[b].length} NI</span></div>${
+    by[b].length?by[b].map(([k,n])=>`<div class="ni"><div class="l1"><span>${n.ni}</span><span class="st-${n.status}">${n.status}</span></div>
+      <div class="l2"><span>${NODES[k].id} · req ${brl(n.amt)}</span><span>${n.status==='RECEIVED'?'':'blocked '+brl(n.blocked)}</span></div>
+      ${k==='m2'&&S.step===5?`<div class="act">${S.reject?'<button data-rej="0">Accept instead</button>':'<button class="rej" data-rej="1">Reject instead</button>'}</div>`:''}</div>`).join('')
+    :'<div class="boempty">No infraction notifications</div>'}</div>`).join('');
+  $('pbody').innerHTML=`<div class="analysts">${html}</div>`;
+  $('pbody').querySelectorAll('[data-rej]').forEach(b=>b.onclick=()=>{S.reject=b.dataset.rej==='1';go(5)});
+}
+function setNI(k,patch){NI[k]=Object.assign(NI[k]||{},patch);if(S.pview==='bank')renderAnalysts()}
+
+/* ---------------- Stages / steps ---------------- */
+const STAGES=['Instauração','Rastreio','Priorização','Bloqueio','Análise','Devolução','Conclusão'];
+STAGES.forEach((s,i)=>{const d=document.createElement('span');d.className='stage';d.id='st'+i;d.textContent=(i+1)+'. '+s;$('stages').appendChild(d)});
+function stage(...on){STAGES.forEach((_,i)=>{const d=$('st'+i);d.classList.toggle('active',on.includes(i));if(on.length&&i<Math.min(...on))d.classList.add('done')})}
+class Cancel extends Error{}
+const sleep=ms=>{const tk=S.token;return new Promise((res,rej)=>{if(S.fast){res();return}setTimeout(()=>tk!==S.token?rej(new Cancel):res(),ms)})};
+const adv=s=>{clock=new Date(clock.getTime()+s*1000)};
+const ALLPG=['pg_aurora','pg_vento','pg_cerrado','cn_aurora','cn_vento','cn_cerrado'];
+
+const STEPS=[
+ {t:'A normal day',x:'Background Pix traffic between three institutions. Each bank’s Postgres ledger streams through its own CDC pipeline; 90 days of history sit in Iceberg.',pv:'victim',
+  run:async()=>{hot([...ALLPG,'t_ledger','t_med','ice']);phone('home');await sleep(10)}},
+ {t:'The scam',x:'Ana pays R$ 5.000 to a fake seller. Within 4 minutes the money is spread across mule accounts in all three banks.',pv:'victim',
+  run:async()=>{
+   hot([...ALLPG,'t_ledger']);phone('sent');
+   const hops=[['root',40,'aurora','vento','E2E…a91f'],['a',52,'vento','cerrado','E2E…b204'],['b',18,'vento','vento','E2E…b377'],['c',21,'vento','cerrado','E2E…b3c9'],['d',91,'cerrado','aurora','E2E…c018'],['e',78,'aurora',null,'—']];
+   for(const [k,dt,fb,tb,e2e] of hops){
+     adv(dt);const E=EDGES[k];
+     tick(fb,'INSERT','ledger_entries',`DEBIT ${brl(E.amt/100)} ${NODES[E.s].id} ${k==='e'?'CASH_OUT':e2e}`);
+     show(E.s);show(E.t);ecls(k);if(!S.fast)await particle(G,E.p,'#cbd5e1',800,3.5);
+     if(tb){await sleep(250);tick(tb,'INSERT','ledger_entries',`CREDIT ${brl(E.amt/100)} ${NODES[E.t].id} ${e2e}`)}
+     await sleep(500);
+   }}},
+ {t:'1 · Instauração',x:'Ana reports the scam in Aurora’s app. Aurora opens a Funds Recovery on the root transaction; CDC carries it to the MED layer in seconds.',pv:'victim',
+  run:async()=>{
+   adv(600);stage(0);hot(['pg_aurora','cn_aurora','t_med','sql','ui']);S.recOpen=false;phone('report');
+   await sleep(1200);S.recOpen=true;phone('report');
+   tick('aurora','INSERT','funds_recoveries','REC-2026-11-0042 OPEN root=E2E…a91f FAKE_SELLER');
+   $('recid').textContent='REC-2026-11-0042 · root E2E…a91f · Banco Aurora';$('recstatus').textContent='OPEN';
+   show('victim');ncls('victim','victim');NODES.victim.tagEl.textContent='ROOT';ecls('root','tainted');ncls('m1','tainted');
+   K.con=5000;score();
+   query('New funds recoveries',`SELECT recovery_id, root_e2e_id, contested_cents
+FROM default_redpanda_catalog=>med_events
+WHERE source_table = 'funds_recoveries'
+  AND status = 'OPEN'`,34,1,[['live','live topic: 1']]);
+   await sleep(300);}},
+ {t:'2 · Rastreio',x:'Redpanda SQL has no recursive CTEs, so the engine runs one query per hop (breadth-first) with the BCB trace parameters. Open SQL to see each one.',pv:'victim',
+  run:async()=>{
+   stage(1);hot(['sql','t_ledger','ice','ui']);S.vstage=1;S.hops=0;phone('tracing');
+   const R=(n,front,ms,rows,src,extra='')=>query(`Trace · hop ${n}`,`-- frontier: ${front}
+SELECT d.end_to_end_id, d.account_id, c.account_id AS to_acct,
+       d.amount_cents, d.entry_type, c.occurred_at AS credited_at
+FROM default_redpanda_catalog=>pix_ledger d
+LEFT JOIN default_redpanda_catalog=>pix_ledger c
+  ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
+WHERE d.direction = 'DEBIT'
+  AND d.ispb || ':' || d.account_id IN (${front.split(', ').map(x=>`'${x}'`).join(', ')})
+  AND d.occurred_at < first_taint + INTERVAL '6 hours'   -- HopWindow
+  AND d.amount_cents >= 5000                          -- MinTransactionAmount${extra}`,ms,rows,src);
+   $('hopchip').textContent='hop 1';S.hops=1;phone('tracing');
+   R(1,'VEN-000417',182,3,[['live','live topic: 6'],['ice','iceberg: 0']]);
+   for(const k of['a','b','c']){ecls(k,'tainted');show(EDGES[k].t);ncls(EDGES[k].t,'tainted');if(!S.fast)particle(G,EDGES[k].p,'#ff4d5e',700,3.5);await sleep(260)}
+   await sleep(900);
+   $('hopchip').textContent='hop 2';S.hops=2;phone('tracing');
+   R(2,'CER-001982, VEN-003391, CER-000088',164,1,[['live','live topic: 1'],['ice','credit leg: NULL']]);
+   ecls('d','inflight');setLabel('d','R$ 2.500 · in flight');
+   NODES.m3.stEl.textContent='at rest · R$ 1.500';NODES.shop.stEl.textContent='at rest · R$ 450';
+   await sleep(1300);
+   $('hopchip').textContent='hop 3';S.hops=3;phone('tracing');
+   R(3,'CER-001982, AUR-120577',171,2,[['live','live topic: 3']],"\n-- re-check in-flight E2E…c018: credit leg arrived");
+   EDGES.d.p.classList.remove('inflight');ecls('d','tainted');setLabel('d','R$ 2.500');show('m4');ncls('m4','tainted');
+   if(!S.fast)particle(G,EDGES.d.p,'#ff4d5e',700,3.5);
+   await sleep(500);
+   ecls('e','tainted');show('cash');
+   NODES.m4.stEl.textContent='cash-out · R$ 1.500 left';NODES.m2.stEl.textContent='R$ 500 left';NODES.m1.stEl.textContent='R$ 250 left';
+   await sleep(500);$('hopchip').textContent='done · 3 hops';$('recstatus').textContent='TRACED';}},
+ {t:'3–4 · Priorização & Bloqueio',x:'90 days of history (Iceberg) rank the traced accounts. The engine writes infraction notifications (NIs) to each bank’s Postgres; blocks come back through CDC.',pv:'bank',
+  run:async()=>{
+   stage(2,3);hot(['sql','ice','ui']);S.vstage=2;phone('tracing');
+   query('Receiver history · 90 d',`SELECT account_id, COUNT(*) AS inbound_90d,
+       COUNT(DISTINCT counterparty_acct) AS senders,
+       MIN(account_opened_at) AS opened
+FROM default_redpanda_catalog=>pix_ledger
+WHERE direction = 'CREDIT'
+  AND occurred_at >= NOW() - INTERVAL '90 days'
+  AND account_id IN ('VEN-000417','CER-001982','VEN-003391',
+                     'AUR-120577','CER-000088')
+GROUP BY account_id`,388,5,[['live','live topic: last 6 h'],['ice','iceberg: 89.7 days · 214k rows']]);
+   badge('m1','12 days old','hist');await sleep(250);
+   badge('m3','9 days old','hist');badge('m3','31 in / 27 senders','hist');await sleep(250);
+   badge('m4','KYC tier 1','hist');await sleep(250);
+   badge('shop','business · 6 yrs · steady','hist');await sleep(250);
+   query('Prior fraud marks',`SELECT account_id, COUNT(*) AS prior_marks
+FROM default_redpanda_catalog=>med_events
+WHERE source_table = 'infraction_reports'
+  AND status = 'AGREED'
+  AND recovery_id <> 'REC-2026-11-0042'
+GROUP BY account_id`,211,1,[['ice','iceberg: REC-2026-10-0187 (3 wk ago)']]);
+   badge('m2','⚑ marked 3 wk ago','warn');await sleep(500);
+   EDGES.c.p.classList.remove('tainted');EDGES.c.lg.classList.remove('tainted');ecls('c','depri');ncls('shop','depri');NODES.shop.stEl.textContent='not prioritized';
+   const pr={m1:'P1',m2:'P2',m3:'P3',m4:'P4'};for(const k in pr)NODES[k].tagEl.textContent=pr[k];
+   await sleep(500);
+   query('Balance to block',`SELECT account_id,
+  SUM(CASE WHEN direction = 'CREDIT' THEN amount_cents
+           ELSE -amount_cents END) AS balance_cents
+FROM default_redpanda_catalog=>pix_ledger
+WHERE account_id IN ('VEN-000417','CER-001982',
+                     'VEN-003391','AUR-120577')
+GROUP BY account_id`,97,4,[['live','live topic'],['ice','iceberg']]);
+   hot(['ui',...ALLPG,'t_med']);wbHot(true);
+   const blocks=[['m1','vento',250,'NI-7731'],['m2','cerrado',500,'NI-7732'],['m3','vento',1500,'NI-7733'],['m4','aurora',1500,'NI-7734']];
+   let tot=0;
+   for(const [k,b,amt,ni] of blocks){
+     adv(2);wbPulse(b);
+     tick(b,'INSERT','infraction_reports',`${ni} ${NODES[k].id} amount=${brl(amt)} RECEIVED`);setNI(k,{bank:b,ni,amt,blocked:0,status:'RECEIVED'});
+     await sleep(450);adv(1);
+     tick(b,'UPDATE','infraction_reports',`${ni} BLOCKED blocked=${brl(amt)}`);setNI(k,{blocked:amt,status:'BLOCKED'});
+     NODES[k].g.classList.remove('tainted');ncls(k,'blocked');NODES[k].stEl.textContent=`🔒 ${brl(amt)} blocked`;
+     tot+=amt;countTo('blk',tot,400);await sleep(350);
+   }
+   $('recstatus').textContent='BLOCKING';await sleep(200);}},
+ {t:'5 · Análise',x:'Receiving PSPs accept or reject each NI within 7 days. Accepted NIs mark the receiver as a fraudster, but only branches connected to the root can be refunded. Try “Reject instead” on Cerrado.',pv:'bank',
+  run:async()=>{
+   stage(4);wbHot(false);hot([...ALLPG,'t_med','sql','ui']);S.vstage=3;phone('tracing');
+   $('t-analysis').classList.add('on');$('recstatus').textContent='ANALYSIS';
+   for(const [k,b,ni] of [['m1','vento','NI-7731'],['m2','cerrado','NI-7732'],['m3','vento','NI-7733'],['m4','aurora','NI-7734']]){
+     adv(3600*5);const no=S.reject&&k==='m2';
+     tick(b,'UPDATE','infraction_reports',`${ni} ${no?'DISAGREED':'AGREED'}`);setNI(k,{status:no?'DISAGREED':'AGREED',blocked:no?0:NI[k].blocked});
+     if(no){NODES.m2.g.classList.remove('blocked');ncls('m2','rejected');NODES.m2.stEl.textContent='NI rejected · block released'}
+     else badge(k,'⚑ fraud mark','warn');
+     await sleep(450);
+   }
+   if(S.reject){ncls('m4','disc');ecls('d','disc');ecls('e','disc');NODES.m4.stEl.textContent='marked · branch disconnected';countTo('blk',1750,400)}
+   query('Connected branches',`SELECT ni_id, account_id, status, blocked_cents
+FROM default_redpanda_catalog=>med_events
+WHERE recovery_id = 'REC-2026-11-0042'
+  AND source_table = 'infraction_reports'`,58,4,[['live','live topic: 8 events']]);
+   await sleep(300);$('t-refund').classList.add('on');}},
+ {t:'6–7 · Devolução & Conclusão',x:'Refunds run in sequence: root receiver first, then by priority, each capped at what is still owed. Each refund is a new Pix that lands in Ana’s account via CDC.',pv:'victim',
+  run:async()=>{
+   stage(5);hot(['ui',...ALLPG,'t_ledger','sql']);wbHot(true);phone('refunds');
+   $('recstatus').textContent='REFUNDING';
+   const seq=[['m1','vento',250],['m2','cerrado',500],['m3','vento',1500],['m4','aurora',1500]].filter(r=>!(S.reject&&(r[0]==='m2'||r[0]==='m4')));
+   let tot=0;const v=NODES.victim;
+   for(const [k,b,amt] of seq){
+     adv(40);const n=NODES[k];
+     const p=el('path',{d:`M${n.x},${n.y-H/2} C${n.x},-20 ${v.x+50},-20 ${v.x+50},${v.y-H/2}`,class:'edge refund'},refundG);
+     wbPulse(b);
+     tick(b,'INSERT','ledger_entries',`DEBIT ${brl(amt)} ${n.id} MED_REFUND REC-…0042`);
+     if(!S.fast)await particle(G,p,'#4ade80',900,4);
+     tick('aurora','INSERT','ledger_entries',`CREDIT ${brl(amt)} ${v.id} MED_REFUND REC-…0042`);
+     n.g.classList.remove('blocked');ncls(k,'refunded');n.stEl.textContent=`✓ ${brl(amt)} refunded`;setNI(k,{status:'REFUNDED'});
+     REFUNDS.push([BANK[b].name,amt]);tot+=amt;countTo('rec',tot,500);await sleep(500);
+   }
+   stage(6);wbHot(false);
+   tick('aurora','UPDATE','funds_recoveries',`REC-2026-11-0042 CLOSED recovered=${brl(tot)}`);
+   $('recstatus').textContent='CLOSED';S.closed=true;phone('refunds');
+   query('Recovery summary',`SELECT recovery_id, contested_cents, recovered_cents
+FROM default_redpanda_catalog=>med_events
+WHERE recovery_id = 'REC-2026-11-0042'
+  AND source_table = 'funds_recoveries'
+  AND status = 'CLOSED'`,29,1,[['live','live topic: 1']]);
+   $('stext').innerHTML=`Recovered <b style="color:var(--refund)">${brl(tot)}</b> of R$ 5.000 (${Math.round(tot/50)}%). MED 1.0 would have stopped at the first account: <b>R$ 250 (5%)</b>.`;}},
+];
+STEPS.forEach((_,i)=>{const d=document.createElement('i');d.onclick=()=>go(i);d.title=STEPS[i].t;$('dots').appendChild(d)});
+
+function reset(){
+  clock=new Date('2026-11-24T14:01:30');
+  for(const k in NODES){const n=NODES[k];n.g.setAttribute('class','node hidden');n.stEl.textContent=ST0[k];n.tagEl.textContent='';n.badges.innerHTML='';n.nb=0}
+  cash.setAttribute('class','cash node hidden');
+  for(const k in EDGES){const e=EDGES[k];e.p.setAttribute('class','edge hidden');e.lg.setAttribute('class','elabel hidden');setLabel(k,brl(e.amt/100))}
+  refundG.innerHTML='';['ticker1','ticker2'].forEach(t=>$(t).innerHTML='');
+  $('queries').innerHTML='<div class="empty">Queries the recovery engine runs appear here.</div>';qn=0;$('qcount').textContent='0';$('lastq').textContent='no queries yet';
+  NI={};REFUNDS=[];S.recOpen=false;S.closed=false;S.hops=0;S.vstage=1;
+  K.con=K.blk=K.rec=0;score();stage();STAGES.forEach((_,i)=>$('st'+i).classList.remove('done'));
+  ['t-analysis','t-refund'].forEach(t=>$(t).classList.remove('on'));wbHot(false);
+  $('recid').textContent='Redpanda CDC · Iceberg · SQL — no open recovery';$('recstatus').textContent='–';$('hopchip').textContent='hop 0';
+}
+async function go(n){
+  n=Math.max(0,Math.min(STEPS.length-1,n));S.token++;const tk=S.token;S.step=n;reset();
+  $('snum').textContent=`${n+1}/${STEPS.length}`;$('stitle').textContent=STEPS[n].t;$('stext').textContent=STEPS[n].x;
+  [...$('dots').children].forEach((d,i)=>d.classList.toggle('on',i<=n));
+  S.pview=STEPS[n].pv;
+  try{S.fast=true;for(let i=0;i<n;i++)await STEPS[i].run();S.fast=false;setPview(STEPS[n].pv);if(tk===S.token)await STEPS[n].run()}
+  catch(e){if(!(e instanceof Cancel))console.error(e)}finally{if(tk===S.token)S.fast=false}
+}
+
+/* ---------------- Controls ---------------- */
+const drawer=(id,force)=>{const d=$(id);const on=force??!d.classList.contains('open');d.classList.toggle('open',on);$(id==='d-flow'?'b-flow':'b-sql').classList.toggle('on',on)};
+function setView(v){S.view=v;$('view-rec').classList.toggle('hidden-view',v!=='rec');$('view-arch').classList.toggle('hidden-view',v!=='arch');
+  $('tab-rec').classList.toggle('sel',v==='rec');$('tab-arch').classList.toggle('sel',v==='arch');
+  ['b-flow','b-sql'].forEach(b=>$(b).style.visibility=v==='rec'?'visible':'hidden')}
+$('b-flow').onclick=()=>drawer('d-flow');$('b-sql').onclick=()=>drawer('d-sql');$('lastq').onclick=()=>drawer('d-sql',true);
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>drawer(b.dataset.close,false));
+$('tab-rec').onclick=()=>setView('rec');$('tab-arch').onclick=()=>setView('arch');
+$('pv-victim').onclick=()=>setPview('victim');$('pv-bank').onclick=()=>setPview('bank');
+$('next').onclick=()=>go(S.step+1);$('prev').onclick=()=>go(S.step-1);
+addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'||e.key===' '){e.preventDefault();go(S.step+1)}
+  else if(e.key==='ArrowLeft')go(S.step-1);
+  else if(e.key==='f')drawer('d-flow');else if(e.key==='q')drawer('d-sql');
+  else if(e.key==='a')setView(S.view==='arch'?'rec':'arch');
+});
+
+/* background traffic */
+const PFX={aurora:'AUR',vento:'VEN',cerrado:'CER'};
+(function noise(){
+  if(!S.fast){const b=BANKS[Math.floor(Math.random()*3)];adv(1);
+    tick(b,'INSERT','ledger_entries',`${Math.random()<.5?'DEBIT':'CREDIT'} ${brl(Math.round(20+Math.random()*900))} ${PFX[b]}-${String(Math.floor(Math.random()*1e6)).padStart(6,'0')}`,true);
+    graphNoise()}
+  setTimeout(noise,S.step>1?1500:700);
+})();
+let ice=214880;
+setInterval(()=>{ice+=Math.floor(8+Math.random()*14);
+  document.querySelectorAll('.s-ice').forEach(e=>e.textContent=ice.toLocaleString('en-US'));
+  document.querySelectorAll('.s-evs').forEach(e=>e.textContent=(9+Math.random()*7).toFixed(1));
+  document.querySelectorAll('.s-lag').forEach(e=>e.textContent=Math.floor(8+Math.random()*30)+' s')},1000);
+go(0);
+</script>
+</body>
+</html>

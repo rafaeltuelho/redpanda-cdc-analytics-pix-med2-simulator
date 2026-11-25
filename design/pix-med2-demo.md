@@ -1,0 +1,345 @@
+# Pix MED 2.0 funds recovery: demo design (v0.2)
+
+Status: draft for review. Sources: [ideas/03-br-pix-med2.md](../ideas/03-br-pix-med2.md) and the BCB deck [MED_2-0_Circuito_Pix-Dia_1.pdf](../ideas/MED_2-0_Circuito_Pix-Dia_1.pdf) (Circuito Pix, 14 Oct 2025). UI mockup: [pix-med2-ui-mockup.html](pix-med2-ui-mockup.html).
+
+## 1. The pitch
+
+In 2025, MED recovered on average **9.3% of the contested amount** (BCB). The reason: MED 1.0 could only block and return funds at the **first** receiving account, and scam money is spread across mule accounts within minutes. MED 2.0 traces the money beyond the first account.
+
+The demo: a victim at **Banco Aurora** sends R$5,000 to a fake seller. Within minutes it spreads across mule accounts at **Fintech Vento**, **Banco Cerrado** and back into Aurora. Aurora opens a funds recovery. The console traces the money hop by hop across the three institutions, ranks which transfers to block using 90 days of history, sends infraction notifications to each bank, and processes refunds in sequence.
+
+The punchline on screen: **MED 1.0 would have recovered R$250 (5%). MED 2.0 recovers R$3,750 (75%).**
+
+| Redpanda piece | Job in the story | What the audience sees |
+|---|---|---|
+| Redpanda Connect `postgres_cdc` | Turns three banks' ledgers into one normalized, enriched stream without touching the ledger apps | Transfers, blocks and refunds appear seconds after they hit each bank's Postgres |
+| Iceberg-enabled topics | Keeps 90 days of Pix history and past MED cases in open Parquet tables, past topic retention | "This account was marked in a MED case 3 weeks ago": data no longer in the topic drives the prioritization |
+| Redpanda SQL | One Postgres-wire query over live + history, run once per hop | A query inspector showing each statement, its latency and rows as the graph grows |
+
+## 2. How MED 2.0 actually works (from the BCB deck)
+
+The payer's PSP opens a **Funds Recovery** (Recuperação de Valores) in DICT on the **root transaction**. Then:
+
+| # | Stage | What happens | Our demo |
+|---|---|---|---|
+| 1 | Instauração | Payer PSP opens the recovery on the root transaction | Victim reports in Aurora; row in Aurora's `funds_recoveries` |
+| 2 | Rastreio (trace) | DICT, with GRAF, traces transactions from the root using parameters **MinTransactionAmount**, **MaxTransactions**, **HopWindow** (time between money in and money out of an account), **MaxHops** | Trace engine runs one Redpanda SQL query per hop with the same four parameters |
+| 3 | Priorização | An algorithm picks which traced transactions get an infraction notification (NI). Not all do. | Our scoring uses Iceberg history (account age, inbound pattern, prior MED marks) |
+| 4 | Bloqueio | NIs go to the receiving PSPs, which block the balance. NIs leaving a node are capped at the amount requested for blocking at that node. | Rows in each bank's `infraction_reports`; the bank blocks `min(balance, amount)`; CDC brings it back |
+| 5 | Análise | Receiving PSPs accept or reject each NI within **up to 7 days** | Each bank "analyst" accepts (presenter can reject one) |
+| 6 | Consequences | Every accepted NI marks the receiver as a fraudster in DICT, but **only branches connected to the root** can be refunded | Rejecting one NI disconnects everything downstream of it |
+| 7 | Devolução | Payer PSP has up to **72 h** to start refunds once a continuous path of accepted NIs exists. DICT sends refund requests **sequentially**: first to the root's receiver, then in priority order, each capped at the amount still owed. | Refund ledger entries at each bank (debit the mule, credit the victim), arriving via CDC; recovered counter climbs |
+| 8 | Conclusão | DICT tells the payer PSP the recovery is closed | Summary card |
+
+The deck describes two modes. **AUTOMATED:** DICT traces, prioritizes and sends NIs in one step. **INTERACTIVE:** the payer PSP can request several traces with different parameters and use its **own prioritization algorithm** before NIs go out. The demo runs INTERACTIVE: the presenter changes parameters and re-runs the trace live, which shows off ad hoc SQL over live + historical data.
+
+Corrections to the idea doc: the 7 days is the receiving PSPs' analysis window, not a deadline to complete returns; refunds from mules after the root are new Pix payments from the mule's PSP to the victim (PACS.008), not reversals.
+
+## 3. Scope decisions (to keep it simple)
+
+1. **Framing: we play DICT/GRAF.** Redpanda SQL is the tracing layer the Central Bank coordinates across institutions. We say this out loud. A "one bank's view" variant comes later.
+2. **Three institutions, one Postgres instance, three databases** (`aurora`, `vento`, `cerrado`), same schema. Each database gets its own CDC pipeline: one template, three deployments.
+3. **Two shared topics.** Each pipeline normalizes into `pix_ledger` and `med_events` and stamps the institution's ISPB. No `UNION` views in SQL, and it fits the coordinator framing.
+4. **Amounts as integer centavos** (`BIGINT`) end to end.
+5. **Balances are derived** in SQL from the ledger. No balance UPDATE stream.
+6. **Redpanda SQL is read-only, so all actions write to the banks' Postgres** (NIs, blocks, decisions, refunds). CDC carries them back. This closes the loop and is the strongest CDC moment.
+
+## 4. Architecture
+
+```
+  ┌──────────────────────────── Demo app (one container) ────────────────────────────┐
+  │  Simulator          Recovery engine (plays DICT)                    Web UI        │
+  │  (plays SPI)        trace → prioritize → NI → analysis → refunds    (React)       │
+  └────┬────────────────────────┬───────────────────────┬─────────────────▲──────────┘
+       │ INSERT debit + credit   │ SELECT (pg wire)      │ INSERT NI,       │ SSE
+       ▼ same end_to_end_id      │                       ▼ refunds          │
+  ┌──────────┐ ┌──────────┐ ┌──────────┐                                    │
+  │ aurora   │ │ vento    │ │ cerrado  │   Postgres (logical replication)   │
+  └────┬─────┘ └────┬─────┘ └────┬─────┘                                    │
+       │ postgres_cdc│            │        Redpanda Connect: 3 pipelines     │
+       ▼            ▼            ▼                                          │
+   flatten → enrich (institution, account age, KYC tier) → route → Avro (Schema Registry)
+       └──────┬─────┴────────────┘                                          │
+              ▼                                                             │
+   topics: pix_ledger, med_events (Iceberg-enabled, short retention)        │
+              │                └──► Iceberg tables in S3 (REST catalog: AWS Glue)
+              ▼                                                             │
+          Redpanda SQL ── live topic + Iceberg history in one SELECT ───────┘
+```
+
+### 4.1 Source schema (each bank's Postgres)
+
+```sql
+CREATE TABLE accounts (
+  account_id   TEXT PRIMARY KEY,         -- 'VEN-000417'
+  holder_name  TEXT NOT NULL,            -- synthetic
+  doc_masked   TEXT NOT NULL,            -- '***.417.***-**'
+  kyc_tier     SMALLINT NOT NULL,        -- 1 basic, 2 full, 3 business
+  opened_at    TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE ledger_entries (
+  entry_id          BIGSERIAL PRIMARY KEY,
+  end_to_end_id     TEXT NOT NULL,       -- Pix E2E ID, same on both legs
+  account_id        TEXT NOT NULL REFERENCES accounts,
+  direction         TEXT NOT NULL CHECK (direction IN ('DEBIT','CREDIT')),
+  amount_cents      BIGINT NOT NULL,
+  counterparty_ispb TEXT NOT NULL,
+  counterparty_acct TEXT NOT NULL,
+  entry_type        TEXT NOT NULL,       -- PIX, CASH_OUT, MED_REFUND
+  recovery_id       TEXT,                -- set on MED_REFUND entries
+  occurred_at       TIMESTAMPTZ NOT NULL -- event time; backfill writes past values
+);
+
+CREATE TABLE funds_recoveries (           -- opened by the payer's PSP
+  recovery_id     TEXT PRIMARY KEY,
+  root_e2e_id     TEXT NOT NULL,
+  victim_account  TEXT NOT NULL REFERENCES accounts,
+  contested_cents BIGINT NOT NULL,
+  reason          TEXT NOT NULL,         -- FAKE_SELLER, FAKE_SUPPORT, TAMPERED_QR
+  status          TEXT NOT NULL,         -- OPEN, TRACED, BLOCKING, ANALYSIS, REFUNDING, CLOSED
+  recovered_cents BIGINT NOT NULL DEFAULT 0,
+  updated_at      TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE infraction_reports (         -- received by the receiving PSP
+  ni_id                   TEXT PRIMARY KEY,
+  recovery_id             TEXT NOT NULL,
+  end_to_end_id           TEXT NOT NULL, -- the traced transaction
+  account_id              TEXT NOT NULL REFERENCES accounts,
+  priority                INT  NOT NULL,
+  infraction_amount_cents BIGINT NOT NULL, -- requested block (InfractionAmount)
+  blocked_cents           BIGINT NOT NULL DEFAULT 0,
+  status                  TEXT NOT NULL, -- RECEIVED, BLOCKED, AGREED, DISAGREED, CLOSED
+  updated_at              TIMESTAMPTZ NOT NULL
+);
+```
+
+`funds_recoveries` and `infraction_reports` are updated in place, so CDC emits UPDATEs too: every status change in the case is an event.
+
+### 4.2 Connect pipeline (one template, three deployments)
+
+Sketch, not final config:
+
+```yaml
+input:
+  postgres_cdc:
+    dsn: ${PG_DSN}
+    schema: public
+    tables: [ ledger_entries, funds_recoveries, infraction_reports ]
+    slot_name: med_${BANK_CODE}
+    stream_snapshot: true
+
+pipeline:
+  processors:
+    - mapping: |                           # flatten, stamp institution
+        root = this
+        root.ispb = env("BANK_ISPB")
+        root.institution = env("BANK_NAME")
+        root.cdc_op = @operation
+        root.source_table = @table
+    - branch:                              # enrich ledger rows with account metadata
+        request_map: 'root = if @table == "ledger_entries" { this.account_id } else { deleted() }'
+        processors:
+          - cached:
+              cache: accounts_cache
+              key: '${! content() }'
+              processors:
+                - sql_select:
+                    driver: postgres
+                    dsn: ${PG_DSN}
+                    table: accounts
+                    columns: [ kyc_tier, opened_at ]
+                    where: account_id = ?
+                    args_mapping: 'root = [ content().string() ]'
+        result_map: |
+          root.kyc_tier = this.index(0).kyc_tier
+          root.account_opened_at = this.index(0).opened_at
+    - switch:                              # route + encode per target topic
+        - check: '@table == "ledger_entries"'
+          processors: [ { schema_registry_encode: { subject: pix_ledger-value } } ]
+        - processors:  [ { schema_registry_encode: { subject: med_events-value } } ]
+
+output:
+  redpanda:
+    topic: '${! if @table == "ledger_entries" { "pix_ledger" } else { "med_events" } }'
+    key: '${! this.end_to_end_id.or(this.recovery_id) }'
+```
+
+What this shows in Connect: CDC, Bloblang normalization, lookup enrichment with a cache, routing by source table, Schema Registry encoding.
+
+### 4.3 Topics and Iceberg
+
+| Topic | Key | Iceberg | Retention | Why |
+|---|---|---|---|---|
+| `pix_ledger` | `end_to_end_id` (both legs in one partition) | on | short (for example 6 h) | The 90-day history lives only in Iceberg, so "history" in every query is genuinely Iceberg |
+| `med_events` | `recovery_id` | on | short | Recoveries and NIs; past fraud marks feed prioritization; audit trail |
+
+Iceberg partitioned by day of `occurred_at` / `updated_at`. REST catalog: AWS Glue (Redpanda SQL doesn't work with the `object_storage` catalog type).
+
+## 5. The hard part: tracing without recursion
+
+**Finding:** Redpanda SQL supports only non-materialized CTEs (`WITH` is inlined) and no recursive views, so there's no `WITH RECURSIVE`. "Follow the money until it stops" can't be one statement.
+
+**Approach: the recovery engine runs one query per hop, breadth-first.** Each round takes the frontier of tainted accounts and asks Redpanda SQL where their money went within `HopWindow`. This is also the best visual: every hop is a query in the inspector and the graph grows one ring at a time.
+
+```sql
+-- Trace round N: outgoing transfers from frontier accounts, matched to the credit leg
+SELECT d.end_to_end_id,
+       d.ispb AS from_ispb, d.account_id AS from_acct,
+       c.ispb AS to_ispb,   c.account_id AS to_acct,
+       d.amount_cents, d.entry_type,
+       d.occurred_at AS debited_at, c.occurred_at AS credited_at,
+       c.kyc_tier AS to_kyc_tier, c.account_opened_at AS to_opened_at
+FROM default_redpanda_catalog=>pix_ledger d
+LEFT JOIN default_redpanda_catalog=>pix_ledger c
+       ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
+WHERE d.direction = 'DEBIT'
+  AND d.ispb || ':' || d.account_id IN ('22222222:VEN-000417')      -- frontier
+  AND d.occurred_at >= TIMESTAMP '2026-11-24 14:02:10'              -- taint arrived
+  AND d.occurred_at <  TIMESTAMP '2026-11-24 14:02:10' + INTERVAL '6 hours'  -- HopWindow
+  AND d.amount_cents >= 5000                                        -- MinTransactionAmount
+ORDER BY d.occurred_at;
+```
+
+```sql
+-- Prioritization input, per receiving account: 90-day history (mostly from Iceberg)
+SELECT COUNT(*)                          AS inbound_90d,
+       COUNT(DISTINCT counterparty_acct) AS distinct_senders_90d,
+       MIN(occurred_at)                  AS first_seen
+FROM default_redpanda_catalog=>pix_ledger
+WHERE ispb = '33333333' AND account_id = 'CER-001982'
+  AND direction = 'CREDIT' AND occurred_at >= NOW() - INTERVAL '90 days';
+
+-- Prior fraud marks: accepted NIs against this account in earlier recoveries
+SELECT COUNT(*) AS prior_marks
+FROM default_redpanda_catalog=>med_events
+WHERE source_table = 'infraction_reports' AND status = 'AGREED'
+  AND ispb = '33333333' AND account_id = 'CER-001982'
+  AND recovery_id <> 'REC-2026-11-0042';
+```
+
+```sql
+-- Balance available to block (derived)
+SELECT SUM(CASE WHEN direction = 'CREDIT' THEN amount_cents ELSE -amount_cents END) AS balance_cents
+FROM default_redpanda_catalog=>pix_ledger
+WHERE ispb = '33333333' AND account_id = 'CER-001982';
+```
+
+**Contrast slide:** the same trace as a fixed-depth self-join (`MaxHops` `LEFT JOIN`s on `pix_ledger`). One statement, but depth is hard-coded and splits multiply rows. The iterative version is the honest answer.
+
+### 5.1 Rules (explainable on one slide)
+
+- **Trace parameters** (official names, editable in the UI): `MinTransactionAmount` R$50, `MaxTransactions` 20, `HopWindow` 6 h, `MaxHops` 5.
+- **Taint allocation, FIFO.** A tainted credit of R$X taints the account's next outgoing debits, oldest first, until R$X is used up.
+- **Prioritization score** (our own algorithm, allowed in INTERACTIVE mode): tainted amount × receiver risk. Risk rises with young accounts, many distinct senders in 90 days, KYC tier 1, prior MED marks; drops for long-lived business accounts with steady history.
+- **NI cap per node:** NIs leaving a node never ask to block more than was requested at that node (BCB rule).
+- **Stop conditions:** no outgoing debits in `HopWindow` (money at rest), `CASH_OUT` (money gone), below `MinTransactionAmount`, `MaxHops`, or `MaxTransactions`.
+- **In flight:** a debit with no credit leg yet is a dashed edge, re-checked next round.
+
+### 5.2 The scripted scam (deterministic seed)
+
+| Account | Institution | What happens | Signal from history |
+|---|---|---|---|
+| Victim `AUR-118204` | Aurora | Pays R$5,000 to a "seller" (root transaction) | |
+| Mule M1 `VEN-000417` | Vento | Had R$200. Sends R$3,000 to M2, R$1,500 to M3, R$450 to a shop. R$250 left. | Account 12 days old |
+| M2 `CER-001982` | Cerrado | Sends R$2,500 to M4. R$500 left. | Marked in a MED case 3 weeks ago (Iceberg) |
+| M3 `VEN-003391` | Vento | Holds R$1,500 | Account 9 days old, 31 inbound from 27 senders |
+| M4 `AUR-120577` | Aurora | Cash-out R$1,000. R$1,500 left. | KYC tier 1 |
+| Shop `CER-000088` | Cerrado | Receives R$450 | Business account, 6 years, steady history: **not prioritized** |
+
+Result: blocked R$250 + R$500 + R$1,500 + R$1,500 = **R$3,750 recovered**. Lost: R$1,000 cash-out, R$450 at the shop (deprioritized). MED 1.0 would have stopped at M1: R$250.
+
+Refund order: M1 first (root receiver), then by priority, each capped at what's still owed.
+
+### 5.3 The bumps, each with a demo moment
+
+| Bump | Demo moment |
+|---|---|
+| Timing: debit visible, credit not yet | Dashed in-flight edge that turns solid next round |
+| Partial chain: a bank's pipeline is down | Presenter stops Cerrado's pipeline; the trace stalls at the Cerrado boundary; restart, CDC resumes from the replication slot, the trace completes with nothing lost |
+| Splitting | FIFO allocation on the edges ("R$3,000 of R$5,000 tainted") |
+| Prioritization | The R$450 shop edge is traced but greyed out, with the history reason |
+| Rejected NI (connected-branch rule) | Presenter rejects M2's NI: M2 and M4 keep their fraud marks but M4's branch is disconnected, so recovery drops from R$3,750 to R$1,750 |
+| Depth | Stop reason on each leaf: at rest, cash-out, below minimum, max hops |
+
+## 6. The web UI
+
+Dark operations-console look, presenter-friendly, two tabs. See the mockup (keys: → / ← steps, `F` flow drawer, `Q` SQL drawer, `A` architecture tab).
+
+**Recovery tab** (the story)
+- **Header:** recovery ID, stage tracker (Instauração → Conclusão), Recovery / Architecture tabs, Flow and SQL drawer toggles, step controls.
+- **Money trail (the hero):** three swimlanes, one per institution. Accounts as nodes, transfers as edges. Red = tainted, dashed = in flight, dotted grey = not prioritized, cyan = blocked (confirmed via CDC), green = refunded. History badges on nodes. A "last query" chip (title and latency) keeps SQL visible when the drawer is closed; click it to open the drawer.
+- **Participants column (left):** switches automatically with the story, or by hand.
+  - *Victim · Aurora app:* phone screen. Home → Pix sent → report the scam → recovery tracker (blocked so far) → incoming MED refunds.
+  - *Bank analysts:* MED back-office for each bank, with its NI inbox (RECEIVED → BLOCKED → AGREED / DISAGREED → REFUNDED). During Análise, Cerrado's NI has a "Reject instead" button that re-runs the step and shows the connected-branch rule.
+- **Drawers (toggle):** left = compact data flow with live particles; right = Redpanda SQL query inspector with the trace parameters and every statement, latency, rows and live/Iceberg source.
+- **Bottom:** CDC event ticker, scoreboard (contested, blocked, recovered, MED 1.0 marker, analysis and refund timers).
+
+**Architecture tab** (the platform explanation)
+- Full-screen live diagram: three bank Postgres → three Connect pipelines (cdc → enrich → route) → `pix_ledger` / `med_events` → Iceberg (S3, Glue) and Redpanda SQL → console, with the write-back path (NIs, blocks, refunds) drawn back to the banks.
+- Same events as the Recovery tab, so the presenter can switch mid-story and the particles match.
+- Component cards on the right highlight in sync with the active stage; CDC ticker below.
+
+**Story steps for the presenter**
+1. A normal day: background Pix traffic, 90 days in Iceberg.
+2. The scam: chain plays out in about 30 s.
+3. Instauração: victim reports; recovery appears via CDC.
+4. Rastreio: hop-by-hop trace, inspector fills.
+5. Priorização + Bloqueio: scores from history; NIs written to banks; locks appear as CDC confirms.
+6. Análise: banks accept (optional reject).
+7. Devolução + Conclusão: sequential refunds land in Aurora's ledger; scoreboard shows 75% vs 5%.
+
+**Stack:** Python FastAPI (simulator, recovery engine, SSE to the browser; `psycopg` for both Postgres and Redpanda SQL) plus React + Vite + React Flow. One container. The ticker and counters also read from Redpanda SQL, so the whole UI reads through one SQL interface.
+
+## 7. Data
+
+- **Synthetic, calibrated** with BCB's monthly MED statistics (Olinda OData) for fraud rate and average contested amount, scaled down.
+- **Backfill:** 90 days of background traffic (about 200k transfers) with backdated `occurred_at`, through the normal CDC path, plus a few earlier recoveries so prior fraud marks exist in `med_events`.
+- **Live:** 5 to 20 transfers per second of noise, plus the scripted scam on demand.
+- **Deterministic seed** so the scam and planted history are identical every run.
+
+## 8. Deployment
+
+Two profiles, same pipeline YAML and app code. Only env vars change.
+
+| Piece | Dev (laptop) | Demo (cloud) |
+|---|---|---|
+| Redpanda cluster + SQL | BYOC on AWS (shared by both profiles) | Same |
+| Iceberg catalog | AWS Glue REST | Same |
+| Postgres | Docker Compose, one container, three databases, `wal_level=logical` | RDS, one instance, three databases, `rds.logical_replication = 1`, reachable from the BYOC VPC |
+| Connect pipelines | `rpk connect run` × 3 (needs an enterprise license locally for `postgres_cdc`) | Redpanda Cloud managed pipelines × 3, secrets in the Cloud secret store |
+| Demo app | Docker Compose next to Postgres | Laptop pointing at RDS, or a small ECS service |
+
+Rules that keep the move painless:
+- All connection details come from env vars (`PG_DSN`, `BANK_CODE`, `BANK_ISPB`, `BANK_NAME`, broker and Schema Registry settings). No profile-specific YAML.
+- Separate replication slot names per profile (`med_dev_aurora` vs `med_aurora`) so a forgotten local pipeline never holds a slot on RDS.
+- Separate topic prefix for dev if both profiles share the cluster (`dev.pix_ledger`), mapped to separate SQL tables.
+- `make dev-up` / `make demo-deploy` as the two entry points.
+
+## 9. Build plan
+
+| Milestone | Outcome | Learn / write up |
+|---|---|---|
+| M1 Source + CDC | Three DBs, simulator, three pipelines into `pix_ledger` and `med_events` | CDC envelope, slots, enrichment cache |
+| M2 Iceberg + SQL | Iceberg on, 90-day backfill, tables mapped, trace queries in `psql` | Iceberg lag, schema mapping, live + history in one query |
+| M3 Recovery engine | Trace, prioritize, NI, analysis, refunds as an API | The recursion bump, allocation and connected-branch rules |
+| M4 Web UI | The console with the seven steps | |
+| M5 Bumps on stage | Pipeline stop/restart, in-flight edges, NI rejection | Partial chains and recovery |
+
+## 10. Open questions to verify early (M2)
+
+1. Can Redpanda SQL tell which rows came from the live topic vs Iceberg (system column or `EXPLAIN`)? Drives the "answered by" badge. Fallback: label by record age vs retention.
+2. Self-join of an Iceberg-enabled table on `end_to_end_id`: plan and latency at 200k+ rows.
+3. Does retention wait for Iceberg translation before deleting segments? (Expected yes.)
+4. Iceberg commit lag default and minimum.
+5. Best frontier filter: string-concat `IN (...)`, multi-column `IN`, or `OR` lists.
+6. Can the UI stop/start a Cloud pipeline through the API, or does the presenter use the Console?
+
+## 11. Later variants
+
+- **One bank's view:** only Vento's data in SQL, with incoming NIs as events.
+- **AUTOMATED mode:** one click runs trace, prioritization and NIs in a single step.
+- **Continuous monitoring in Connect:** BCB keeps monitoring accounts in the refund chain (`MonitorAccount`); a Connect pipeline with a taint cache could flag new inbound funds to a marked account as they arrive.
+- **Open format proof:** query the same Iceberg tables from DuckDB or Athena as the regulator's audit.
+- **Kafka Streams (optional, v2):** a small Streams app that keeps per-account velocity features (inbound count, distinct senders, money-in to money-out time) in a state store and writes `mule_signals` to an Iceberg-enabled topic. Proves Kafka API compatibility and adds real-time mule scoring before a case is opened. Kept out of v1 because it adds a JVM service and a fourth technology to explain.
