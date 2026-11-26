@@ -10,9 +10,10 @@ A Redpanda demo of MED 2.0 (*Mecanismo Especial de Devolução*, the Pix Special
 
 | Milestone | State |
 |---|---|
-| M1 Source + CDC | Done, local dev profile |
-| M2 Iceberg + Redpanda SQL | Setup script ready ([scripts/byoc_setup.py](scripts/byoc_setup.py)), not yet run on the cluster |
-| M3 Recovery engine, M4 Web UI, M5 Bumps on stage | Not started |
+| M1 Source + CDC | Done; runs locally or against BYOC |
+| M2 Iceberg + Redpanda SQL | Done on BYOC; two open questions (design §10) |
+| M3 Recovery engine | Done: `make recover` and an HTTP API |
+| M4 Web UI, M5 Bumps on stage | Not started |
 
 ## M1: what runs locally
 
@@ -146,6 +147,64 @@ make data
 ```
 
 When `.env` sets `RP_BROKERS`, `make up` starts only Postgres and the three pipelines, and the local Redpanda and Console (compose profile `local`) stay off. `make topics`, `make peek-ledger` and `make peek-med` then read the BYOC topics, using the SASL user from `.env`. The reset matters: the old replication slots have already sent the existing rows to the local Redpanda, so new slots are needed to copy everything again.
+
+## M2: Iceberg and Redpanda SQL (verified on BYOC)
+
+After `make byoc-setup` and `make data`:
+
+- All 243,955 ledger rows are queryable as `default_redpanda_catalog=>dev_pix_ledger`, and Iceberg writes them to S3 as Parquet under `iceberg/med2/`, one file per topic partition per day.
+- `WITH RECURSIVE` isn't supported (Redpanda SQL 1.5.3 returns a syntax error), so the trace runs one query per hop.
+- Each trace hop (a self-join of `pix_ledger` on the end-to-end ID) takes about 400 ms.
+
+The full results are in [design §10](design/pix-med2-demo.md#10-open-questions-to-verify-early-m2).
+
+## M3: the recovery engine
+
+[app/](app/) plays DICT (the BCB directory that runs MED) through every MED 2.0 stage. It reads only through Redpanda SQL, and acts only by writing to the banks' Postgres, as each bank's MED back office would. Each action counts as done once CDC brings it back into the topics.
+
+| Stage | What the engine does | Where |
+|---|---|---|
+| Instauração | Finds the recovery Aurora opened, in `med_events` | Redpanda SQL |
+| Rastreio | Follows the money one hop per query, with FIFO taint shares and the four DICT parameters | Redpanda SQL ([trace.py](app/med2/trace.py)) |
+| Priorização | Scores each account from 90 days of history and earlier MED marks | Redpanda SQL ([priority.py](app/med2/priority.py)) |
+| Bloqueio | Sends NIs; each bank blocks `min(available balance, amount)` | Bank Postgres, confirmed via CDC |
+| Análise | Each bank agrees or disagrees; only branches connected to the root stay refundable | Bank Postgres, confirmed via CDC |
+| Devolução, Conclusão | Refunds in sequence (the root's receiver first), releases leftover blocks, closes the case | Bank Postgres, confirmed via CDC |
+
+Play the story:
+
+```bash
+make scam
+```
+
+```bash
+make report
+```
+
+```bash
+make recover
+```
+
+`make scam` first resets the mules to their starting balances, so every run gives the same numbers. `make recover` prints each stage, its Redpanda SQL statements and their latency. Use `ARGS=--sql` to print the full SQL, and `ARGS="--reject CER-001982"` to have Cerrado reject M2's NI.
+
+Verified on BYOC:
+- **Happy path:** R$3,750 of R$5,000 recovered (75%); MED 1.0 would have recovered R$250 (5%). The shop's R$450 isn't prioritized, and the R$1,000 cash-out is lost.
+- **Cerrado rejects M2's NI:** R$1,750 recovered (35%). M4 still has its NI, but its branch is cut off from the root, so its block is released.
+- CDC confirms each stage within about 0.5 to 1.5 s.
+
+`make api` serves the same stages over HTTP on port 8000, for the web UI in M4:
+
+| Endpoint | |
+|---|---|
+| `GET /api/recoveries` | Recoveries as DICT sees them |
+| `GET /api/recoveries/{id}` | The case: trace graph, scores, NIs, events, summary |
+| `POST /api/recoveries/{id}/trace` | Body: trace parameters (`min_transaction_amount`, `max_transactions`, `hop_window_s`, `max_hops`) |
+| `POST /api/recoveries/{id}/prioritize`, `/block`, `/refund` | One stage each |
+| `POST /api/recoveries/{id}/analysis` | Body: `{"reject": ["CER-001982"]}` |
+| `POST /api/recoveries/{id}/run` | Every stage |
+| `GET /api/queries?since=N` | Every Redpanda SQL statement run so far, with latency and row count |
+
+The engine authenticates to Redpanda SQL with `rpk cloud auth token`. Set `RPSQL_CLIENT_ID` and `RPSQL_CLIENT_SECRET` to use a Cloud service account instead.
 
 ## Tear down after the demo
 

@@ -332,9 +332,38 @@ SCAM_CHAIN = [
 ]
 
 
+# Balances the mules start the scam with (design section 5.2): M1 has R$ 200, the others nothing.
+STAGE_BALANCES = {M1: cents(200), M2: 0, M3: 0, M4: 0}
+
+
+def set_stage(conns: dict[str, psycopg.Connection], rng: random.Random, accounts_per_bank: int) -> None:
+    """Put the mules back on their starting balances, so every run tells the same story.
+
+    An earlier run moves money (refunds, blocks left behind after a rejected NI), so each mule
+    gets one ordinary transfer to or from a background account a minute before the scam.
+    The trace starts when the scam money arrives, so it never sees these transfers.
+    """
+    everyone = [a for b in BANKS.values() for a in background_ids(b, accounts_per_bank)]
+    ts = datetime.now(UTC) - timedelta(minutes=1)
+    for acct, target in STAGE_BALANCES.items():
+        with conns[bank_of(acct).code].cursor() as cur:
+            cur.execute("SELECT COALESCE(SUM(CASE WHEN direction = 'CREDIT' THEN amount_cents ELSE -amount_cents END), 0) "
+                        "FROM ledger_entries WHERE account_id = %s", (acct,))
+            balance = cur.fetchone()[0]
+        conns[bank_of(acct).code].commit()
+        diff = target - balance
+        if diff == 0:
+            continue
+        other = rng.choice(everyone)
+        t = Transfer(other, acct, diff, ts) if diff > 0 else Transfer(acct, other, -diff, ts)
+        post_live(conns, t, rng)
+        print(f"  stage: {acct} {brl(balance)} -> {brl(target)}")
+
+
 def cmd_scam(args: argparse.Namespace) -> None:
     rng = random.Random()
     conns = {code: connect(b) for code, b in BANKS.items()}
+    set_stage(conns, rng, args.accounts_per_bank)
     print(f"playing the scam chain at {args.speed}x speed")
     root_e2e = None
     for gap, payer, payee, reais, kind in SCAM_CHAIN:

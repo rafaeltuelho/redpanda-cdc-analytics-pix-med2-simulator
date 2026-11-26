@@ -19,7 +19,7 @@ COMPOSE += --profile local
 RPK = rpk -X brokers=localhost:19092 -X registry.hosts=localhost:18081
 endif
 
-.PHONY: up down reset ps logs seed backfill data traffic scam report status topics peek-ledger peek-med byoc-plan byoc-setup byoc-teardown-plan byoc-teardown
+.PHONY: up down reset ps logs seed backfill data traffic scam report status topics peek-ledger peek-med recover api byoc-plan byoc-setup byoc-teardown-plan byoc-teardown
 
 up:            ## start Postgres and the three CDC pipelines (plus local Redpanda and Console unless BYOC)
 ifeq ($(BYOC),1)
@@ -59,6 +59,12 @@ report:        ## victim reports the scam: opens a funds recovery at Banco Auror
 
 status:        ## rows per bank and replication-slot lag
 	$(SIM) status
+
+recover:       ## M3: run every MED 2.0 stage on the newest OPEN recovery (ARGS="--reject CER-001982", ARGS=--sql)
+	cd app && uv run med2 run $(ARGS)
+
+api:           ## M3: the recovery engine's HTTP API on http://localhost:8000
+	cd app && uv run med2 serve $(ARGS)
 
 topics:        ## records per topic (local or BYOC)
 	@for t in $(PREFIX)pix_ledger $(PREFIX)med_events; do \

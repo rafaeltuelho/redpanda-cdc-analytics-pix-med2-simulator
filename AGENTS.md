@@ -1,0 +1,72 @@
+# AGENTS.md
+
+Guidance for coding agents working in this repository.
+
+## What this is
+
+A Redpanda demo of Pix MED 2.0 (*Mecanismo Especial de Devolução*) funds recovery across three simulated Brazilian banks. Three Redpanda pieces carry the story:
+
+- **Redpanda Connect** streams each bank's Postgres ledger with `postgres_cdc`, adds account details from a cached lookup, and encodes the rows as Avro.
+- **Iceberg-enabled topics** keep 90 days of history in AWS Glue / S3, longer than the topics keep it.
+- **Redpanda SQL** answers each trace hop with one query over both the live topic and the Iceberg history.
+
+## Read these first
+
+| Doc | Use it for |
+|---|---|
+| [design/pix-med2-demo.md](design/pix-med2-demo.md) | The source of truth: MED 2.0 stages (§2), scope decisions (§3), architecture and schema (§4), tracing rules and the scripted scam (§5), UI (§6), build plan (§9), open questions (§10), glossary (§12) |
+| [design/pix-med2-ui-mockup.html](design/pix-med2-ui-mockup.html) | The target UI and the seven story steps, with the exact amounts the demo must reproduce |
+| [README.md](README.md) | How to run each milestone, what was verified, BYOC setup and teardown |
+| [ideas/03-br-pix-med2.md](ideas/03-br-pix-med2.md) | The original scenario notes |
+| [ideas/MED_2-0_Circuito_Pix-Dia_1.pdf](ideas/MED_2-0_Circuito_Pix-Dia_1.pdf) | The Banco Central do Brasil (BCB) MED 2.0 deck the rules come from |
+
+When the code and the design doc disagree, fix one of them in the same change. Don't leave them out of sync.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `db/` | Bank schema (`schema.sql`) and the init script that creates the `aurora`, `vento` and `cerrado` databases |
+| `connect/bank-cdc.yaml` | The one CDC pipeline, configured per bank through env vars |
+| `schemas/` | Avro value schemas for `pix_ledger` and `med_events` |
+| `simulator/med2sim.py` | Plays the Pix settlement layer (SPI): seed, 90-day backfill, live traffic, the scripted scam, the victim's report |
+| `app/` | The recovery engine (M3): `med2.trace`, `med2.priority`, `med2.recovery` (DICT side), `med2.psps` (banks' back offices), `med2.api` (FastAPI), `med2.cli` |
+| `scripts/byoc_setup.py` | BYOC setup: Iceberg with Glue, SASL user and ACLs, schemas, topics, Redpanda SQL tables. `--teardown` deletes the Glue tables and S3 files |
+| `docker-compose.yml`, `Makefile` | Dev stack and entry points; each Makefile target has a `##` comment saying what it does |
+
+## Running things
+
+- `make up`, `make data`, `make scam`, `make report`, `make recover`, `make api`, `make status`, `make topics`.
+- To check that the engine still tells the story, run `make scam`, `make report` and `make recover`, and check for 75% / 5%. Then do the same with `ARGS="--reject CER-001982"` and check for 35%.
+- With `RP_BROKERS` set in `.env`, everything targets the BYOC cluster, and the local Redpanda and Console (compose profile `local`) stay off. Without it, everything runs locally.
+- After switching between local and BYOC, run `make reset` before `make up`. The old replication slots have already sent the existing rows elsewhere.
+- Python runs through `uv` on Python 3.12 (`simulator/` and `app/` are projects; scripts use inline `# /// script` metadata). Don't use the system Python.
+- Podman runs the `docker-compose` commands here.
+
+## Rules that matter
+
+- **Amounts are integer centavos** (`BIGINT` / `long`) end to end. No floats for money.
+- **Redpanda SQL is read-only.** Every action (infraction notifications, blocks, decisions, refunds) writes to the banks' Postgres, and CDC brings it back. Never route around that loop; it's the point of the demo.
+- **Balances are derived** from the ledger in SQL, never stored.
+- **Both legs of a transfer share the `end_to_end_id`.** It is the topic key and the join key.
+- **Topic names carry `TOPIC_PREFIX`** (currently `dev_`). SQL tables map to them as `default_redpanda_catalog=><prefix><topic>`. No dots in the prefix: AWS Glue table names can't contain them.
+- **Tracing is hop by hop**, one SQL query per hop (§5). Keep it that way even if `WITH RECURSIVE` works, because each query is a visible step on stage.
+- **The scripted scam must keep producing the design's numbers:** R$3,750 recovered (75%) against R$250 for MED 1.0, or R$1,750 when Cerrado's NI is rejected. If a change moves these numbers, update the design doc and the mockup too.
+
+## Secrets and safety
+
+- `.env` holds the SASL password and cluster endpoints. It is gitignored; never commit it, print it, or paste its values into docs. `.env.example` documents every key with placeholders.
+- The Redpanda license is mounted from `~/.redpanda/redpanda.license`. Don't read or copy it.
+- The cluster's S3 bucket `redpanda-cloud-storage-<cluster_id>` also holds tiered storage. Only ever delete under the Iceberg base location.
+- The AWS account may hold other workloads. Don't touch Glue databases other than the demo's namespace.
+
+## Docs style
+
+- Expand each acronym the first time it appears in a doc (for example, "PSP (payment service provider)"). Add new terms to the glossary in §12.
+- Mark anything taken from docs but not tested on a live cluster as unverified, and record the result once it is tested (§10).
+- Prefer official BCB sources. Label anything else as secondary or unofficial in §12.6.
+
+## Git
+
+- Commit only when asked. Don't push; there is no remote.
+- Commit messages: a short imperative subject, then a body saying what changed and why.

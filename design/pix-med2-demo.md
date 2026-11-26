@@ -172,16 +172,16 @@ What this shows in Connect: CDC, Bloblang normalization, lookup enrichment with 
 
 | Topic | Key | Iceberg | Retention | Why |
 |---|---|---|---|---|
-| `pix_ledger` | `end_to_end_id` (both legs in one partition) | on | short (for example 6 h) | The 90-day history lives only in Iceberg, so "history" in every query is genuinely Iceberg |
+| `pix_ledger` | `end_to_end_id` (both legs in one partition) | on | 1 h (`RETENTION_MS`) | The 90-day history lives only in Iceberg, so "history" in every query is genuinely Iceberg |
 | `med_events` | `recovery_id` | on | short | Recoveries and NIs; past fraud marks feed prioritization; audit trail |
 
-Iceberg partitioned by day of `occurred_at` / `updated_at`. REST (representational state transfer) catalog: AWS (Amazon Web Services) Glue (Redpanda SQL doesn't work with the `object_storage` catalog type).
+Iceberg partitioned by day of `occurred_at` / `updated_at`, with a 60 s target lag (`ICEBERG_LAG_MS`). REST (representational state transfer) catalog: AWS (Amazon Web Services) Glue (Redpanda SQL doesn't work with the `object_storage` catalog type). [scripts/byoc_setup.py](../scripts/byoc_setup.py) sets all of this up; see the [README](../README.md#moving-to-byoc-m2).
 
 ## 5. The hard part: tracing without recursion
 
-**What the docs say (not yet tested):** the [WITH clause reference](https://docs.redpanda.com/cloud-data-platform/reference/sql/sql-clauses/with/) says Redpanda SQL "only supports non-materialized CTEs" (common table expressions; each `WITH` is inlined into the query), and its syntax has no `RECURSIVE` keyword. The [CREATE VIEW limitations](https://docs.redpanda.com/cloud-data-platform/reference/sql/sql-statements/create-view/#limitations) say recursive views aren't supported. Neither page, nor the [Redpanda SQL vs PostgreSQL](https://docs.redpanda.com/cloud-data-platform/sql/get-started/redpanda-sql-vs-postgresql/) page, states outright that `WITH RECURSIVE` is unsupported. So we assume "follow the money until it stops" can't be one statement, and confirm it on a live cluster first thing in M2 (§10, question 1).
+**Tested on the live cluster (Redpanda SQL 1.5.3, BYOC, 25 Nov 2026):** `WITH RECURSIVE` is not supported. A minimal recursive CTE (common table expression) fails with `syntax error at or near "n"`, while a plain `WITH` works. This matches the docs: the [WITH clause reference](https://docs.redpanda.com/cloud-data-platform/reference/sql/sql-clauses/with/) says Redpanda SQL "only supports non-materialized CTEs" (each `WITH` is inlined into the query) and its syntax has no `RECURSIVE` keyword; the [CREATE VIEW limitations](https://docs.redpanda.com/cloud-data-platform/reference/sql/sql-statements/create-view/#limitations) rule out recursive views. So "follow the money until it stops" can't be one statement.
 
-**Approach: the recovery engine runs one query per hop, breadth-first.** This works whether or not recursion turns out to be supported. Each round takes the frontier of tainted accounts and asks Redpanda SQL where their money went within `HopWindow`. This is also the best visual: every hop is a query in the inspector and the graph grows one ring at a time.
+**Approach: the recovery engine runs one query per hop, breadth-first** ([app/med2/trace.py](../app/med2/trace.py)). Each round takes the frontier of tainted accounts and asks Redpanda SQL where their money went within `HopWindow`. This is also the best visual: every hop is a query in the inspector and the graph grows one ring at a time.
 
 ```sql
 -- Trace round N: outgoing transfers from frontier accounts, matched to the credit leg
@@ -232,7 +232,17 @@ WHERE ispb = '33333333' AND account_id = 'CER-001982';
 
 - **Trace parameters** (official names, editable in the UI): `MinTransactionAmount` R$50, `MaxTransactions` 20, `HopWindow` 6 h, `MaxHops` 5.
 - **Taint allocation, FIFO (first in, first out).** A tainted credit of R$X taints the account's next outgoing debits, oldest first, until R$X is used up.
-- **Prioritization score** (our own algorithm, allowed in INTERACTIVE mode): tainted amount × receiver risk. Risk rises with young accounts, many distinct senders in 90 days, KYC (know your customer) tier 1, prior MED marks; drops for long-lived business accounts with steady history.
+- **Prioritization score** (our own algorithm, allowed in INTERACTIVE mode; [app/med2/priority.py](../app/med2/priority.py)): tainted amount × receiver risk. Risk starts at 0.1 and is clamped to 0–1:
+
+  | Signal (from 90 days of history and earlier MED cases) | Risk |
+  |---|---|
+  | Account under 30 days old / under 90 days old | +0.5 / +0.15 |
+  | KYC (know your customer) tier 1 | +0.25 |
+  | Accepted NI against it in an earlier recovery (prior MED mark) | +0.3 |
+  | 10 or more distinct senders in 90 days on an account under 60 days old | +0.2 |
+  | Business account (KYC tier 3) at least 2 years old | −0.5 |
+
+  An account gets an NI if its risk is at least 0.3. The root's receiver always gets one, and always comes first; the others follow by score.
 - **NI cap per node:** NIs leaving a node never ask to block more than was requested at that node (BCB rule).
 - **Stop conditions:** no outgoing debits in `HopWindow` (money at rest), `CASH_OUT` (money gone), below `MinTransactionAmount`, `MaxHops`, or `MaxTransactions`.
 - **In flight:** a debit with no credit leg yet is a dashed edge, re-checked next round.
@@ -251,6 +261,8 @@ WHERE ispb = '33333333' AND account_id = 'CER-001982';
 Result: blocked R$250 + R$500 + R$1,500 + R$1,500 = **R$3,750 recovered**. Lost: R$1,000 cash-out, R$450 at the shop (deprioritized). MED 1.0 would have stopped at M1: R$250.
 
 Refund order: M1 first (root receiver), then by priority, each capped at what's still owed.
+
+The engine reproduces these numbers on the BYOC cluster (M3): R$3,750 recovered (75%) against R$250 for MED 1.0, and R$1,750 (35%) when Cerrado rejects M2's NI. `make scam` first resets the mules to these starting balances (M1 R$200, the others R$0), because an earlier run's refunds and blocks move money. Repeated runs also find the earlier runs' NIs as prior MED marks, which raises the risk of M1, M3 and M4 and can change the NI order, but not the amounts.
 
 ### 5.3 The bumps, each with a demo moment
 
@@ -322,20 +334,22 @@ Rules that keep the move painless:
 | Milestone | Outcome | Learn / write up |
 |---|---|---|
 | M1 Source + CDC (done) | Three databases, simulator, three pipelines into `pix_ledger` and `med_events`; see [README](../README.md) | CDC envelope, slots, enrichment cache |
-| M2 Iceberg + SQL | Iceberg on, 90-day backfill, tables mapped, trace queries in `psql` | Iceberg lag, schema mapping, live + history in one query |
-| M3 Recovery engine | Trace, prioritize, NI, analysis, refunds as an API (application programming interface) | The recursion bump, allocation and connected-branch rules |
+| M2 Iceberg + SQL (done) | Iceberg on with AWS Glue, 90-day backfill, tables mapped, trace queries checked on BYOC ([scripts/byoc_setup.py](../scripts/byoc_setup.py)); open: questions 2 and 4 in §10 | Iceberg lag, schema mapping, live + history in one query |
+| M3 Recovery engine (done) | Trace, prioritize, NI, analysis, refunds as a command (`make recover`) and an HTTP API (application programming interface) ([app/](../app/)) | The recursion bump, allocation and connected-branch rules |
 | M4 Web UI | The console with the seven steps | |
 | M5 Bumps on stage | Pipeline stop/restart, in-flight edges, NI rejection | Partial chains and recovery |
 
 ## 10. Open questions to verify early (M2)
 
-1. **`WITH RECURSIVE` on the live BYOC cluster.** Run a small recursive CTE (for example, walk `pix_ledger` from the root E2E ID for 3 hops) and record the result and Redpanda SQL version. If it fails, keep the hop-by-hop engine and write up the error as the "bump". If it works, keep hop-by-hop as the on-stage visual and show the single recursive query as the alternative, comparing latency and how each handles splits. Update §5 and the glossary either way.
-2. Can Redpanda SQL tell which rows came from the live topic vs Iceberg (system column or `EXPLAIN`)? Drives the "answered by" badge. Fallback: label by record age vs retention.
-3. Self-join of an Iceberg-enabled table on `end_to_end_id`: plan and latency at 200k+ rows.
-4. Does retention wait for Iceberg translation before deleting segments? (Expected yes.)
-5. Iceberg commit lag default and minimum.
-6. Best frontier filter: string-concat `IN (...)`, multi-column `IN`, or `OR` lists.
-7. Can the UI stop/start a Cloud pipeline through the API, or does the presenter use the Console?
+Results are from the BYOC cluster on 25 Nov 2026 (Redpanda 26.2.7, Redpanda SQL 1.5.3), with about 244,000 ledger rows.
+
+1. **`WITH RECURSIVE`: not supported.** `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3) SELECT i FROM n` fails with `syntax error at or near "n"`; a plain `WITH` works. The engine stays hop by hop (§5).
+2. **Live vs Iceberg rows: open.** Every row has a `redpanda` column with `partition`, `offset`, `timestamp`, `key`, `headers` and `timestamp_type`, but nothing that says where the row was read from. `EXPLAIN` only lists the `explain()` helper modes (`physical_plan`, `timing`, `config`). Next idea to check: a row whose offset is below its partition's log-start offset must come from Iceberg. Needs data older than the 1 h retention.
+3. **Self-join latency: about 400 ms** per trace hop (the `pix_ledger` debit-to-credit join), about 2.6 s for the whole 3-hop trace including the root lookup. The history and prior-marks queries take about 400 ms each.
+4. **Retention vs Iceberg translation: open.** Check once the backfill is older than 1 h: `COUNT(*)` must still return every row.
+5. **Iceberg commit lag:** the cluster default is 60 s (`iceberg_target_lag_ms`), and the topics set it explicitly. After the backfill, S3 had 292 Parquet files under `iceberg/med2/`, one per topic partition per day.
+6. **Frontier filter:** string-concat `IN (...)`, multi-column `(ispb, account_id) IN (...)` and `OR` lists all work, at the same latency. The engine uses an `OR` list because each frontier account has its own `HopWindow`. Bound parameters (`%s`, `= ANY(%s)`) work too.
+7. **Pipeline control from the UI: open** (M5).
 
 ## 11. Later variants
 
