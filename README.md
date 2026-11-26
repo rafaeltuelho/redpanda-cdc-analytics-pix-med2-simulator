@@ -187,6 +187,8 @@ make recover
 
 `make scam` first resets the mules to their starting balances, so every run gives the same numbers. `make recover` prints each stage, its Redpanda SQL statements and their latency. Use `ARGS=--sql` to print the full SQL, and `ARGS="--reject CER-001982"` to have Cerrado reject M2's NI.
 
+To learn the flow stage by stage, with the data each stage reads and writes, follow [docs/engine-walkthrough.md](docs/engine-walkthrough.md). `make sql` opens psql on Redpanda SQL, and `make pg BANK=vento` on one bank's Postgres.
+
 Verified on BYOC:
 - **Happy path:** R$3,750 of R$5,000 recovered (75%); MED 1.0 would have recovered R$250 (5%). The shop's R$450 isn't prioritized, and the R$1,000 cash-out is lost.
 - **Cerrado rejects M2's NI:** R$1,750 recovered (35%). M4 still has its NI, but its branch is cut off from the root, so its block is released.

@@ -19,7 +19,7 @@ COMPOSE += --profile local
 RPK = rpk -X brokers=localhost:19092 -X registry.hosts=localhost:18081
 endif
 
-.PHONY: up down reset ps logs seed backfill data traffic scam report status topics peek-ledger peek-med recover api byoc-plan byoc-setup byoc-teardown-plan byoc-teardown
+.PHONY: up down reset ps logs seed backfill data traffic scam report status topics peek-ledger peek-med recover api sql pg byoc-plan byoc-setup byoc-teardown-plan byoc-teardown
 
 up:            ## start Postgres and the three CDC pipelines (plus local Redpanda and Console unless BYOC)
 ifeq ($(BYOC),1)
@@ -65,6 +65,13 @@ recover:       ## M3: run every MED 2.0 stage on the newest OPEN recovery (ARGS=
 
 api:           ## M3: the recovery engine's HTTP API on http://localhost:8000
 	cd app && uv run med2 serve $(ARGS)
+
+sql:           ## psql on Redpanda SQL (BYOC), using the psql inside the Postgres container
+	@$(COMPOSE) exec -e PGPASSWORD="$$(rpk cloud auth token)" postgres psql \
+	  "host=$(firstword $(subst :, ,$(call ENV_VAL,RPSQL_URL))) port=5432 dbname=oxla user=ignored options='auth_method=bearer' sslmode=require"
+
+pg:            ## psql on one bank's Postgres: make pg BANK=vento (aurora, vento, cerrado)
+	@$(COMPOSE) exec postgres psql -U med -d $(or $(BANK),aurora)
 
 topics:        ## records per topic (local or BYOC)
 	@for t in $(PREFIX)pix_ledger $(PREFIX)med_events; do \

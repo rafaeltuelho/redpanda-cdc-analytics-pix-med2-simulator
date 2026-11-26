@@ -13,7 +13,7 @@ from .config import Settings
 HELD = ("BLOCKED", "AGREED")   # NI states whose blocked_cents are still held on the account
 
 
-def available_cents(s: Settings, ispb: str, account_id: str) -> int:
+def available_cents(s: Settings, ispb: str, account_id: str, except_ni: str = "") -> int:
     """Balance from the ledger minus what other NIs already hold. Balances are never stored."""
     with connect(s, BANKS[ispb]) as conn:
         balance = conn.execute(
@@ -21,7 +21,8 @@ def available_cents(s: Settings, ispb: str, account_id: str) -> int:
             "FROM ledger_entries WHERE account_id = %s", [account_id]).fetchone()[0]
         held = conn.execute(
             "SELECT COALESCE(SUM(blocked_cents), 0) FROM infraction_reports "
-            "WHERE account_id = %s AND status = ANY(%s)", [account_id, list(HELD)]).fetchone()[0]
+            "WHERE account_id = %s AND status = ANY(%s) AND ni_id <> %s",
+            [account_id, list(HELD), except_ni]).fetchone()[0]
     return max(0, int(balance) - int(held))
 
 
@@ -34,7 +35,8 @@ def receive_and_block(s: Settings, ni_id: str, recovery_id: str, ispb: str, acco
             "infraction_amount_cents, blocked_cents, status, updated_at) "
             "VALUES (%s, %s, %s, %s, %s, %s, 0, 'RECEIVED', now()) ON CONFLICT (ni_id) DO NOTHING",
             [ni_id, recovery_id, e2e, account_id, priority, amount])
-    blocked = min(available_cents(s, ispb, account_id), amount)
+    # Re-running Bloqueio (say, after a stalled pipeline) must not count this NI's own block.
+    blocked = min(available_cents(s, ispb, account_id, except_ni=ni_id), amount)
     with connect(s, BANKS[ispb]) as conn:
         conn.execute("UPDATE infraction_reports SET blocked_cents = %s, status = 'BLOCKED', updated_at = now() "
                      "WHERE ni_id = %s", [blocked, ni_id])

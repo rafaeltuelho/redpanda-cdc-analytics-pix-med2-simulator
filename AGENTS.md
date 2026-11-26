@@ -17,6 +17,7 @@ A Redpanda demo of Pix MED 2.0 (*Mecanismo Especial de Devolução*) funds recov
 | [design/pix-med2-demo.md](design/pix-med2-demo.md) | The source of truth: MED 2.0 stages (§2), scope decisions (§3), architecture and schema (§4), tracing rules and the scripted scam (§5), UI (§6), build plan (§9), open questions (§10), glossary (§12) |
 | [design/pix-med2-ui-mockup.html](design/pix-med2-ui-mockup.html) | The target UI and the seven story steps, with the exact amounts the demo must reproduce |
 | [README.md](README.md) | How to run each milestone, what was verified, BYOC setup and teardown |
+| [docs/engine-walkthrough.md](docs/engine-walkthrough.md) | Running one recovery stage by stage through the API, with the SQL to inspect each step. Keep it in sync when the engine's API or output changes |
 | [ideas/03-br-pix-med2.md](ideas/03-br-pix-med2.md) | The original scenario notes |
 | [ideas/MED_2-0_Circuito_Pix-Dia_1.pdf](ideas/MED_2-0_Circuito_Pix-Dia_1.pdf) | The Banco Central do Brasil (BCB) MED 2.0 deck the rules come from |
 
