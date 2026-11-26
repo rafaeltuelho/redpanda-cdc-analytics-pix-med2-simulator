@@ -69,5 +69,5 @@ When the code and the design doc disagree, fix one of them in the same change. D
 
 ## Git
 
-- Commit only when asked. Don't push; there is no remote.
+- Commit and push only when asked. The remote is `origin`, a private GitHub repository (`rafaeltuelho/redpanda-cdc-to-analytics`).
 - Commit messages: a short imperative subject, then a body saying what changed and why.
