@@ -11,7 +11,7 @@ A Redpanda demo of MED 2.0 (*Mecanismo Especial de Devolução*, the Pix Special
 | Milestone | State |
 |---|---|
 | M1 Source + CDC | Done; runs locally or against BYOC |
-| M2 Iceberg + Redpanda SQL | Done on BYOC; two open questions (design §10) |
+| M2 Iceberg + Redpanda SQL | Done on BYOC; results in design §10 |
 | M3 Recovery engine | Done: `make recover` and an HTTP API |
 | M4 Web UI, M5 Bumps on stage | Not started |
 
