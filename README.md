@@ -91,7 +91,21 @@ make peek-med
 
 ## Moving to BYOC (M2)
 
-The BYOC cluster needs Redpanda SQL enabled. The setup script enables Iceberg with AWS Glue as the REST catalog.
+The setup script enables Iceberg with AWS Glue as the REST catalog, then Redpanda SQL if it is off. It can also create the cluster.
+
+**No cluster yet?** Log in with `rpk cloud login`, set AWS credentials (for example `AWS_PROFILE`), check the `CLUSTER_*` settings in [.env.example](.env.example), then:
+
+```bash
+make byoc-create-plan
+```
+
+```bash
+make byoc-create
+```
+
+This creates the resource group, network and cluster through the Control Plane API, runs `rpk cloud byoc aws apply` to provision the Redpanda agent in your AWS account, waits until the cluster is ready (30 to 60 minutes; billing starts), selects it in rpk, and then runs every setup step below. It turns on Redpanda SQL only after Iceberg, so Redpanda Cloud links the SQL catalog to Glue right away. If it stops partway, run it again: it reuses what exists.
+
+**Existing cluster:**
 
 1. Select the cluster in rpk and log in:
 
@@ -120,8 +134,9 @@ The BYOC cluster needs Redpanda SQL enabled. The setup script enables Iceberg wi
 
 | Step | What it does | API |
 |---|---|---|
-| preflight | rpk is logged in, the current profile is a BYOC cluster, Redpanda SQL is on, and `.env` points at the same cluster | Control Plane API |
+| preflight | rpk is logged in, the current profile is a BYOC cluster, and `.env` points at the same cluster | Control Plane API |
 | iceberg | Enables Iceberg with AWS Glue as the REST catalog (SigV4 with the cluster's IAM role), following [Query Iceberg Topics using AWS Glue](https://docs.redpanda.com/cloud-data-platform/manage/iceberg/iceberg-topics-aws-glue/). Tables go under `s3://redpanda-cloud-storage-<cluster_id>/iceberg`; `AWS_GLUE_REGION` defaults to the cluster's region | `rpk cluster config set` |
+| rpsql | Enables Redpanda SQL (`RPSQL_REPLICAS` nodes) if it is off, after Iceberg, and writes `RPSQL_URL` to `.env` | Control Plane API |
 | user | Creates `RP_SASL_USER` with a random SCRAM password and writes it to `.env` | Data Plane API `/v1/users` |
 | acls | Write/read on the two topics, read on their schema subjects, idempotent write on the cluster | Data Plane API `/v1/acls` |
 | schemas | Registers the Avro schemas as `<topic>-value` | Schema Registry |

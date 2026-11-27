@@ -6,9 +6,14 @@
 
 Steps, in order (each one is safe to re-run):
 
+  create     only with --create: create the BYOC cluster (resource group, network,
+             cluster through the Control Plane API, then `rpk cloud byoc aws apply`)
+             and select it in rpk. Takes 30-60 minutes and starts billing.
   preflight  rpk is logged in to Redpanda Cloud and the current profile is a BYOC
-             cluster with Redpanda SQL on; .env points at the same cluster.
+             cluster; .env points at the same cluster.
   iceberg    enable Iceberg with AWS Glue as the REST catalog (rpk cluster config set).
+  rpsql      enable Redpanda SQL if it is off. After the iceberg step, so Redpanda Cloud
+             links default_redpanda_catalog to the Glue catalog right away.
   user       create RP_SASL_USER with a random SCRAM password (Data Plane API).
   acls       let that user produce to the demo topics and read their schemas.
   schemas    register the Avro value schemas (<topic>-value) in Schema Registry.
@@ -25,6 +30,9 @@ credentials and .env, not the cluster.
   uv run scripts/byoc_setup.py --teardown --dry-run   # what would be deleted
   uv run scripts/byoc_setup.py --teardown             # asks for confirmation first
 
+  uv run scripts/byoc_setup.py --create --dry-run    # what --create would do
+  uv run scripts/byoc_setup.py --create              # new cluster, then every step
+
 Tunables (environment or .env; the shell wins):
   RETENTION_MS     default 3600000 (1 h): older rows can only come from Iceberg
   ICEBERG_LAG_MS   default 60000 (1 min): newer rows can only come from the topic
@@ -33,6 +41,14 @@ Tunables (environment or .env; the shell wins):
                    default s3://redpanda-cloud-storage-<cluster_id>/iceberg
   ICEBERG_NAMESPACE  Glue database for the tables; default 'redpanda'. Can't be
                    changed once Iceberg is enabled.
+  RPSQL_REPLICAS   Redpanda SQL compute nodes when the rpsql step enables it; default 1
+  With --create:
+  CLUSTER_NAME     default med2-demo
+  CLUSTER_RESOURCE_GROUP  resource group name, created if missing; default med2-demo
+  CLUSTER_REGION   default us-east-2
+  CLUSTER_ZONES    comma-separated AWS zone IDs; default use2-az1
+  CLUSTER_TIER     throughput tier; default tier-1-aws-v3-arm
+  CLUSTER_CIDR     network CIDR block; default 10.0.0.0/20
 """
 
 from __future__ import annotations
@@ -57,7 +73,7 @@ import psycopg
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTROL_PLANE = "https://api.redpanda.com"
-STEPS = ["iceberg", "user", "acls", "schemas", "topics", "sql"]
+STEPS = ["iceberg", "rpsql", "user", "acls", "schemas", "topics", "sql"]
 
 # Topic base name -> Avro schema file and Iceberg partition spec.
 TOPICS = {
@@ -243,15 +259,11 @@ def preflight(env: dict[str, str], skip_checks: bool) -> dict:
     props = cluster_props(cluster)
     info["props"] = props
     problems = []
-    if not info["rpsql"].get("enabled") or not info["rpsql"].get("url"):
-        problems.append("Redpanda SQL is not enabled on the cluster")
     prefix = env.get("TOPIC_PREFIX", "")
     if "." in prefix and not props.get("iceberg_topic_name_dot_replacement"):
         problems.append(f"TOPIC_PREFIX '{prefix}' has a dot and iceberg_topic_name_dot_replacement "
                         "is unset; AWS Glue table names can't contain dots (use e.g. 'dev_')")
     report_problems(problems, skip_checks)
-    if not problems:
-        ok(f"Redpanda SQL at {info['rpsql']['url']}")
     return info
 
 
@@ -282,6 +294,141 @@ def iceberg_ready(props: dict) -> list[str]:
 
 
 # --------------------------------------------------------------------------- steps
+
+# --------------------------------------------------------------------------- create
+
+def wait_operation(token: str, op: dict, what: str, timeout_s: int = 90 * 60) -> dict:
+    """Poll a Control Plane long-running operation until it completes."""
+    deadline, last = time.time() + timeout_s, ""
+    while True:
+        op = http("GET", f"{CONTROL_PLANE}/v1/operations/{op['id']}", token)["operation"]
+        state = op.get("state", "")
+        if state == "STATE_COMPLETED":
+            return op
+        if state == "STATE_FAILED":
+            die(f"{what} failed: {json.dumps(op.get('error') or op)[:500]}")
+        if state != last:
+            print(f"   ...   {what}: {state}")
+            last = state
+        if time.time() > deadline:
+            die(f"{what} still {state} after {timeout_s // 60} min (operation {op['id']})")
+        time.sleep(30)
+
+
+def create_cluster(env: dict[str, str], dry: bool) -> None:
+    """Create the BYOC cluster without the Cloud UI, then point rpk at it.
+
+    Redpanda SQL is not enabled here: the rpsql step turns it on after the iceberg step,
+    which is the order in which Redpanda Cloud links the SQL catalog to Glue at once.
+    """
+    step("create")
+    get = lambda k, d: os.environ.get(k) or env.get(k) or d  # noqa: E731
+    name = get("CLUSTER_NAME", "med2-demo")
+    group = get("CLUSTER_RESOURCE_GROUP", "med2-demo")
+    region = get("CLUSTER_REGION", "us-east-2")
+    zones = [z.strip() for z in get("CLUSTER_ZONES", "use2-az1").split(",") if z.strip()]
+    tier = get("CLUSTER_TIER", "tier-1-aws-v3-arm")
+    cidr = get("CLUSTER_CIDR", "10.0.0.0/20")
+    token = rpk("cloud", "auth", "token")
+    exp = jwt_expiry(token)
+    if exp is not None and exp < time.time() + 60:
+        die("the Redpanda Cloud token from rpk has expired. Run: rpk cloud login")
+
+    clusters = [c for c in http("GET", f"{CONTROL_PLANE}/v1/clusters?page_size=100", token).get("clusters", [])
+                if c.get("name") == name]
+    if clusters:
+        c = clusters[0]
+        if c.get("type") != "TYPE_BYOC":
+            die(f"a {c.get('type')} cluster named {name} already exists; set CLUSTER_NAME")
+        ok(f"cluster {name} ({c['id']}) already exists: {c.get('state')}")
+        if dry:
+            plan(f"rpk cloud cluster select {c['id']}")
+            return
+        if c.get("state") == "STATE_CREATING_AGENT":
+            byoc_apply(c["id"])
+        select_cluster(token, c["id"], name)
+        return
+
+    groups = http("GET", f"{CONTROL_PLANE}/v1/resource-groups?filter.name_contains={urllib.parse.quote(group)}",
+                  token).get("resource_groups", [])
+    rg = next((g for g in groups if g["name"] == group), None)
+    nets = http("GET", f"{CONTROL_PLANE}/v1/networks?page_size=100", token).get("networks", [])
+    net = next((n for n in nets if n.get("name") == name and n.get("region") == region
+                and (not rg or n.get("resource_group_id") == rg["id"])), None)
+    spec = (f"BYOC on AWS {region}, zones {', '.join(zones)}, tier {tier}, public, "
+            f"resource group {group}, network {cidr}")
+    if dry:
+        plan(f"{'use' if rg else 'create'} resource group {group}")
+        plan(f"{'use' if net else 'create'} network {name} ({cidr})")
+        plan(f"create cluster {name}: {spec}")
+        plan(f"rpk cloud byoc aws apply --redpanda-id=<new cluster id>   (uses your AWS credentials)")
+        plan("wait until the cluster is ready (30-60 min), then rpk cloud cluster select <id>")
+        return
+
+    if not rg:
+        rg = http("POST", f"{CONTROL_PLANE}/v1/resource-groups", token, {"resource_group": {"name": group}})["resource_group"]
+        ok(f"created resource group {group}")
+    else:
+        ok(f"resource group {group} exists")
+    if not net:
+        op = http("POST", f"{CONTROL_PLANE}/v1/networks", token, {"network": {
+            "name": name, "resource_group_id": rg["id"], "cloud_provider": "CLOUD_PROVIDER_AWS",
+            "cluster_type": "TYPE_BYOC", "region": region, "cidr_block": cidr}})["operation"]
+        net_id = op["metadata"]["network_id"]
+        wait_operation(token, op, f"network {name}", timeout_s=20 * 60)
+        ok(f"created network {name} ({net_id})")
+    else:
+        net_id = net["id"]
+        ok(f"network {name} exists ({net_id})")
+
+    op = http("POST", f"{CONTROL_PLANE}/v1/clusters", token, {"cluster": {
+        "name": name, "type": "TYPE_BYOC", "cloud_provider": "CLOUD_PROVIDER_AWS",
+        "connection_type": "CONNECTION_TYPE_PUBLIC", "region": region, "zones": zones,
+        "throughput_tier": tier, "resource_group_id": rg["id"], "network_id": net_id}})["operation"]
+    cluster_id = op["metadata"]["cluster_id"]
+    ok(f"cluster {name} accepted ({cluster_id}): {spec}")
+    byoc_apply(cluster_id)
+    wait_operation(token, op, f"cluster {name}")
+    ok(f"cluster {name} is ready")
+    select_cluster(token, cluster_id, name)
+
+
+def byoc_apply(cluster_id: str) -> None:
+    """Provision the Redpanda agent in your AWS account; it then builds the rest."""
+    print(f"   ...   rpk cloud byoc aws apply --redpanda-id={cluster_id} (uses your AWS credentials)")
+    res = subprocess.run(["rpk", "cloud", "byoc", "aws", "apply", f"--redpanda-id={cluster_id}"],
+                         timeout=60 * 60)
+    if res.returncode != 0:
+        die(f"rpk cloud byoc aws apply failed. Fix it (AWS credentials?), then re-run with --create: "
+            "the script picks up the existing cluster")
+    ok("Redpanda agent provisioned in AWS")
+
+
+def select_cluster(token: str, cluster_id: str, name: str) -> None:
+    rpk("cloud", "cluster", "select", cluster_id)
+    ok(f"rpk profile now points at {name} ({cluster_id})")
+
+
+def ensure_rpsql(info: dict, env: dict[str, str], dry: bool) -> None:
+    """Turn Redpanda SQL on if it's off. Billed while enabled, even when idle."""
+    step("rpsql")
+    if info["rpsql"].get("enabled") and info["rpsql"].get("url"):
+        ok(f"Redpanda SQL at {info['rpsql']['url']}")
+        return
+    replicas = int(os.environ.get("RPSQL_REPLICAS") or env.get("RPSQL_REPLICAS") or 1)
+    if dry:
+        plan(f"enable Redpanda SQL with {replicas} node(s): PATCH /v1/clusters/{info['cluster_id']} rpsql.enabled")
+        return
+    token = info["token"]
+    op = http("PATCH", f"{CONTROL_PLANE}/v1/clusters/{info['cluster_id']}?update_mask=rpsql.enabled,rpsql.replicas",
+              token, {"rpsql": {"enabled": True, "replicas": replicas}})["operation"]
+    wait_operation(token, op, "enabling Redpanda SQL", timeout_s=45 * 60)
+    cluster = http("GET", f"{CONTROL_PLANE}/v1/clusters/{info['cluster_id']}", token)["cluster"]
+    info["rpsql"] = cluster.get("rpsql") or {}
+    if not info["rpsql"].get("url"):
+        die("Redpanda SQL is enabled but has no endpoint yet; re-run in a few minutes")
+    ok(f"Redpanda SQL enabled at {info['rpsql']['url']}")
+
 
 def prop_str(value) -> str:
     if isinstance(value, bool):
@@ -671,6 +818,8 @@ def main() -> None:
     ap.add_argument("--teardown", action="store_true",
                     help="after deleting the cluster: delete the demo's Glue tables and S3 files")
     ap.add_argument("--yes", action="store_true", help="with --teardown: don't ask to confirm")
+    ap.add_argument("--create", action="store_true",
+                    help="create the BYOC cluster first (30-60 min, billable), then run the steps")
     args = ap.parse_args()
     sys.stdout.reconfigure(line_buffering=True)
 
@@ -689,6 +838,16 @@ def main() -> None:
     retention_ms = os.environ.get("RETENTION_MS") or env.get("RETENTION_MS") or "3600000"
     lag_ms = os.environ.get("ICEBERG_LAG_MS") or env.get("ICEBERG_LAG_MS") or "60000"
 
+    if args.create:
+        create_cluster(env, args.dry_run)
+        # The endpoints and password in .env belong to the old cluster, if any.
+        for k in ("RP_BROKERS", "SR_URL", "RPSQL_URL", "RP_SASL_PASSWORD", "SR_PASSWORD"):
+            env.pop(k, None)
+        if args.dry_run:
+            print("\nDry run: nothing changed. After --create, the other steps run on the new cluster; "
+                  "see their plan with --dry-run (without --create) once it exists.")
+            return
+
     info = preflight(env, args.skip_checks)
     dp, token = info["dataplane"], info["token"]
     prefix = env.get("TOPIC_PREFIX", "")
@@ -704,13 +863,14 @@ def main() -> None:
         "SR_BASIC_AUTH": "true",
         "SR_USER": user,
     }
-    if info["rpsql"].get("url"):
-        env_updates["RPSQL_URL"] = info["rpsql"]["url"]
-
     try:
         iceberg_pending = False
         if "iceberg" in steps:
             iceberg_pending = ensure_iceberg(info, env, args.skip_checks, args.dry_run)
+        if "rpsql" in steps:
+            ensure_rpsql(info, env, args.dry_run)
+        if info["rpsql"].get("url"):
+            env_updates["RPSQL_URL"] = info["rpsql"]["url"]
         if not iceberg_pending and ({"topics", "sql"} & set(steps)):
             if problems := iceberg_ready(info["props"]):
                 step("iceberg check")

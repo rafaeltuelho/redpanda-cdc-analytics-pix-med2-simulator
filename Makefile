@@ -19,7 +19,7 @@ COMPOSE += --profile local
 RPK = rpk -X brokers=localhost:19092 -X registry.hosts=localhost:18081
 endif
 
-.PHONY: up down reset ps logs seed backfill data traffic scam report status topics peek-ledger peek-med recover api sql pg byoc-plan byoc-setup byoc-teardown-plan byoc-teardown
+.PHONY: up down reset ps logs seed backfill data traffic scam report status topics peek-ledger peek-med recover api sql pg byoc-plan byoc-setup byoc-create-plan byoc-create byoc-teardown-plan byoc-teardown
 
 up:            ## start Postgres and the three CDC pipelines (plus local Redpanda and Console unless BYOC)
 ifeq ($(BYOC),1)
@@ -86,8 +86,14 @@ peek-med:      ## all med_events records, decoded
 byoc-plan:     ## BYOC (M2): preflight checks and the setup plan, changes nothing
 	uv run scripts/byoc_setup.py --dry-run $(ARGS)
 
-byoc-setup:    ## BYOC (M2): Iceberg + Glue, SASL user + ACLs, schemas, Iceberg topics, SQL tables
+byoc-setup:    ## BYOC (M2): Iceberg + Glue, Redpanda SQL, SASL user + ACLs, schemas, Iceberg topics, SQL tables
 	uv run scripts/byoc_setup.py $(ARGS)
+
+byoc-create-plan: ## what byoc-create would create, changes nothing
+	uv run scripts/byoc_setup.py --create --dry-run $(ARGS)
+
+byoc-create:   ## create the BYOC cluster (30-60 min, starts billing), then run every byoc-setup step
+	uv run scripts/byoc_setup.py --create $(ARGS)
 
 byoc-teardown-plan: ## after deleting the cluster: list the Glue tables and S3 files teardown would delete
 	uv run scripts/byoc_setup.py --teardown --dry-run $(ARGS)
