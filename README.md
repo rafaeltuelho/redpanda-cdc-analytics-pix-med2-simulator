@@ -10,12 +10,12 @@ A Redpanda demo of MED 2.0 (*Mecanismo Especial de Devolução*, the Pix Special
 
 | Milestone | State |
 |---|---|
-| M1 Source + CDC | Done; runs locally or against BYOC |
-| M2 Iceberg + Redpanda SQL | Done on BYOC; results in design §10 |
-| M3 Recovery engine | Done: `make recover` and an HTTP API |
-| M4 Web UI, M5 Bumps on stage | Not started |
+| Milestone 1: Source + CDC | Done; runs locally or against BYOC |
+| Milestone 2: Iceberg + Redpanda SQL | Done on BYOC; results in design §10 |
+| Milestone 3: Recovery engine | Done: `make recover` and an HTTP API |
+| Milestone 4: Web UI; Milestone 5: Bumps on stage | Not started |
 
-## M1: what runs locally
+## Milestone 1: what runs locally
 
 ```
 simulator (plays the Pix settlement layer)
@@ -82,14 +82,14 @@ make peek-med
 
 `make traffic` writes live background transfers until Ctrl+C. `make reset` deletes all data.
 
-## Verified in M1
+## Verified in milestone 1
 
 - Every ledger row reaches `pix_ledger` (244,227 rows in Postgres = 244,227 records in the topic), Avro-encoded through Schema Registry and enriched with `kyc_tier` and `account_opened_at`.
 - Both legs of a transfer share the E2E ID as the key, so they land in the same partition.
 - Status changes (UPDATEs) on `funds_recoveries` and `infraction_reports` arrive in `med_events`.
 - Partial-chain bump: with Cerrado's pipeline stopped during live traffic, its replication slot went inactive and held the WAL (write-ahead log). After restart, the pipeline caught up with no loss.
 
-## Moving to BYOC (M2)
+## Moving to BYOC (milestone 2)
 
 The setup script enables Iceberg with AWS Glue as the REST catalog, then Redpanda SQL if it is off. It can also create the cluster.
 
@@ -163,7 +163,7 @@ make data
 
 When `.env` sets `RP_BROKERS`, `make up` starts only Postgres and the three pipelines, and the local Redpanda and Console (compose profile `local`) stay off. `make topics`, `make peek-ledger` and `make peek-med` then read the BYOC topics, using the SASL user from `.env`. The reset matters: the old replication slots have already sent the existing rows to the local Redpanda, so new slots are needed to copy everything again.
 
-## M2: Iceberg and Redpanda SQL (verified on BYOC)
+## Milestone 2: Iceberg and Redpanda SQL (verified on BYOC)
 
 After `make byoc-setup` and `make data`:
 
@@ -171,9 +171,9 @@ After `make byoc-setup` and `make data`:
 - `WITH RECURSIVE` isn't supported (Redpanda SQL 1.5.3 returns a syntax error), so the trace runs one query per hop.
 - Each trace hop (a self-join of `pix_ledger` on the end-to-end ID) takes about 400 ms.
 
-The full results are in [design §10](design/pix-med2-demo.md#10-open-questions-to-verify-early-m2).
+The full results are in [design §10](design/pix-med2-demo.md#10-open-questions-to-verify-early-milestone-2).
 
-## M3: the recovery engine
+## Milestone 3: the recovery engine
 
 [app/](app/) plays DICT (the BCB directory that runs MED) through every MED 2.0 stage. It reads only through Redpanda SQL, and acts only by writing to the banks' Postgres, as each bank's MED back office would. Each action counts as done once CDC brings it back into the topics.
 
@@ -209,7 +209,7 @@ Verified on BYOC:
 - **Cerrado rejects M2's NI:** R$1,750 recovered (35%). M4 still has its NI, but its branch is cut off from the root, so its block is released.
 - CDC confirms each stage within about 0.5 to 1.5 s.
 
-`make api` serves the same stages over HTTP on port 8000, for the web UI in M4:
+`make api` serves the same stages over HTTP on port 8000, for the web UI in milestone 4:
 
 | Endpoint | |
 |---|---|

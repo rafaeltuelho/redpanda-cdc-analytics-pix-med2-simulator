@@ -60,10 +60,10 @@ report:        ## victim reports the scam: opens a funds recovery at Banco Auror
 status:        ## rows per bank and replication-slot lag
 	$(SIM) status
 
-recover:       ## M3: run every MED 2.0 stage on the newest OPEN recovery (ARGS="--reject CER-001982", ARGS=--sql)
+recover:       ## Milestone 3: run every MED 2.0 stage on the newest OPEN recovery (ARGS="--reject CER-001982", ARGS=--sql)
 	cd app && uv run med2 run $(ARGS)
 
-api:           ## M3: the recovery engine's HTTP API on http://localhost:8000
+api:           ## Milestone 3: the recovery engine's HTTP API on http://localhost:8000
 	cd app && uv run med2 serve $(ARGS)
 
 sql:           ## psql on Redpanda SQL (BYOC), using the psql inside the Postgres container
@@ -83,10 +83,10 @@ peek-ledger:   ## last 5 pix_ledger records, decoded with Schema Registry
 peek-med:      ## all med_events records, decoded
 	@$(RPK) topic consume $(PREFIX)med_events -o start --use-schema-registry=value -f '%v\n' -n "$$($(RPK) topic describe $(PREFIX)med_events -p | awk 'NR>1{s+=$$NF} END{print s}')"
 
-byoc-plan:     ## BYOC (M2): preflight checks and the setup plan, changes nothing
+byoc-plan:     ## BYOC (milestone 2): preflight checks and the setup plan, changes nothing
 	uv run scripts/byoc_setup.py --dry-run $(ARGS)
 
-byoc-setup:    ## BYOC (M2): Iceberg + Glue, Redpanda SQL, SASL user + ACLs, schemas, Iceberg topics, SQL tables
+byoc-setup:    ## BYOC (milestone 2): Iceberg + Glue, Redpanda SQL, SASL user + ACLs, schemas, Iceberg topics, SQL tables
 	uv run scripts/byoc_setup.py $(ARGS)
 
 byoc-create-plan: ## what byoc-create would create, changes nothing

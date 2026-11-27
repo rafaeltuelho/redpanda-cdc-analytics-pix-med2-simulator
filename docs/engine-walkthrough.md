@@ -303,7 +303,7 @@ Expected result: R$3,750 recovered (75%) against R$250 for MED 1.0 (5%), or R$1,
 
 ## 9. Bumps: what happens when a bank's pipeline stops
 
-These are the M5 stage moments. Try them now to see how the engine behaves.
+These are the stage moments planned for milestone 5. Try them now to see how the engine behaves.
 
 ### A pipeline is down during the scam
 

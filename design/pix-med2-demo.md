@@ -262,7 +262,7 @@ Result: blocked R$250 + R$500 + R$1,500 + R$1,500 = **R$3,750 recovered**. Lost:
 
 Refund order: M1 first (root receiver), then by priority, each capped at what's still owed.
 
-The engine reproduces these numbers on the BYOC cluster (M3): R$3,750 recovered (75%) against R$250 for MED 1.0, and R$1,750 (35%) when Cerrado rejects M2's NI. `make scam` first resets the mules to these starting balances (M1 R$200, the others R$0), because an earlier run's refunds and blocks move money. Repeated runs also find the earlier runs' NIs as prior MED marks, which raises the risk of M1, M3 and M4 and can change the NI order, but not the amounts.
+The engine reproduces these numbers on the BYOC cluster (milestone 3): R$3,750 recovered (75%) against R$250 for MED 1.0, and R$1,750 (35%) when Cerrado rejects M2's NI. `make scam` first resets the mules to these starting balances (M1 R$200, the others R$0), because an earlier run's refunds and blocks move money. Repeated runs also find the earlier runs' NIs as prior MED marks, which raises the risk of M1, M3 and M4 and can change the NI order, but not the amounts.
 
 ### 5.3 The bumps, each with a demo moment
 
@@ -317,7 +317,7 @@ Two profiles, same pipeline YAML (YAML Ain't Markup Language) config and app cod
 
 | Piece | Dev (laptop) | Demo (cloud) |
 |---|---|---|
-| Redpanda cluster + SQL | Local single-node Redpanda container (no Iceberg, no SQL) for M1; BYOC (Bring Your Own Cloud) on AWS from M2, shared by both profiles | BYOC on AWS |
+| Redpanda cluster + SQL | Local single-node Redpanda container (no Iceberg, no SQL) for milestone 1; BYOC (Bring Your Own Cloud) on AWS from milestone 2, shared by both profiles | BYOC on AWS |
 | Iceberg catalog | none locally; AWS Glue REST once on BYOC | AWS Glue REST |
 | Postgres | Docker Compose, one container, three databases, `wal_level=logical` | Amazon RDS (Relational Database Service), one instance, three databases, `rds.logical_replication = 1`, reachable from the BYOC VPC (virtual private cloud) |
 | Connect pipelines | 3 `redpandadata/connect` containers in Docker Compose, same YAML (needs an enterprise license file locally for `postgres_cdc`) | Redpanda Cloud managed pipelines × 3, secrets in the Cloud secret store |
@@ -333,13 +333,13 @@ Rules that keep the move painless:
 
 | Milestone | Outcome | Learn / write up |
 |---|---|---|
-| M1 Source + CDC (done) | Three databases, simulator, three pipelines into `pix_ledger` and `med_events`; see [README](../README.md) | CDC envelope, slots, enrichment cache |
-| M2 Iceberg + SQL (done) | Iceberg on with AWS Glue, 90-day backfill, tables mapped, trace queries checked on BYOC ([scripts/byoc_setup.py](../scripts/byoc_setup.py)); results in §10 | Iceberg lag, schema mapping, live + history in one query |
-| M3 Recovery engine (done) | Trace, prioritize, NI, analysis, refunds as a command (`make recover`) and an HTTP API (application programming interface) ([app/](../app/)) | The recursion bump, allocation and connected-branch rules |
-| M4 Web UI | The console with the seven steps | |
-| M5 Bumps on stage | Pipeline stop/restart, in-flight edges, NI rejection | Partial chains and recovery |
+| Milestone 1: Source + CDC (done) | Three databases, simulator, three pipelines into `pix_ledger` and `med_events`; see [README](../README.md) | CDC envelope, slots, enrichment cache |
+| Milestone 2: Iceberg + SQL (done) | Iceberg on with AWS Glue, 90-day backfill, tables mapped, trace queries checked on BYOC ([scripts/byoc_setup.py](../scripts/byoc_setup.py)); results in §10 | Iceberg lag, schema mapping, live + history in one query |
+| Milestone 3: Recovery engine (done) | Trace, prioritize, NI, analysis, refunds as a command (`make recover`) and an HTTP API (application programming interface) ([app/](../app/)) | The recursion bump, allocation and connected-branch rules |
+| Milestone 4: Web UI | The console with the seven steps | |
+| Milestone 5: Bumps on stage | Pipeline stop/restart, in-flight edges, NI rejection | Partial chains and recovery |
 
-## 10. Open questions to verify early (M2)
+## 10. Open questions to verify early (milestone 2)
 
 Results are from the BYOC cluster on 25 Nov 2026 (Redpanda 26.2.7, Redpanda SQL 1.5.3), with about 244,000 ledger rows.
 
@@ -349,7 +349,7 @@ Results are from the BYOC cluster on 25 Nov 2026 (Redpanda 26.2.7, Redpanda SQL 
 4. **Retention vs Iceberg translation: nothing is lost (checked 27 Nov 2026).** Two days after the backfill, with all of it past the 1 h retention, `COUNT(*)` on `dev_pix_ledger` returned every row (244,037), with no gaps and no duplicates across the topic/Iceberg boundary.
 5. **Iceberg commit lag:** the cluster default is 60 s (`iceberg_target_lag_ms`), and the topics set it explicitly. After the backfill, S3 had 292 Parquet files under `iceberg/med2/`, one per topic partition per day.
 6. **Frontier filter:** string-concat `IN (...)`, multi-column `(ispb, account_id) IN (...)` and `OR` lists all work, at the same latency. The engine uses an `OR` list because each frontier account has its own `HopWindow`. Bound parameters (`%s`, `= ANY(%s)`) work too.
-7. **Pipeline control from the UI: open** (M5).
+7. **Pipeline control from the UI: open** (milestone 5).
 
 ## 11. Later variants
 

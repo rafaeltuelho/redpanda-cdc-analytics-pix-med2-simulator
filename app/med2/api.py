@@ -1,4 +1,4 @@
-"""HTTP API for the recovery engine. The web UI (M4) drives the stages through it.
+"""HTTP API for the recovery engine. The web UI (milestone 4) drives the stages through it.
 
   GET  /api/recoveries                     recoveries DICT sees (via CDC)
   GET  /api/recoveries/{id}                the case: trace, scores, NIs, events, summary

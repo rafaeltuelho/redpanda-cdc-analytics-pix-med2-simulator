@@ -31,7 +31,7 @@ When the code and the design doc disagree, fix one of them in the same change. D
 | `connect/bank-cdc.yaml` | The one CDC pipeline, configured per bank through env vars |
 | `schemas/` | Avro value schemas for `pix_ledger` and `med_events` |
 | `simulator/med2sim.py` | Plays the Pix settlement layer (SPI): seed, 90-day backfill, live traffic, the scripted scam, the victim's report |
-| `app/` | The recovery engine (M3): `med2.trace`, `med2.priority`, `med2.recovery` (DICT side), `med2.psps` (banks' back offices), `med2.api` (FastAPI), `med2.cli` |
+| `app/` | The recovery engine (milestone 3): `med2.trace`, `med2.priority`, `med2.recovery` (DICT side), `med2.psps` (banks' back offices), `med2.api` (FastAPI), `med2.cli` |
 | `scripts/byoc_setup.py` | BYOC setup: Iceberg with Glue, SASL user and ACLs, schemas, topics, Redpanda SQL tables. `--teardown` deletes the Glue tables and S3 files |
 | `docker-compose.yml`, `Makefile` | Dev stack and entry points; each Makefile target has a `##` comment saying what it does |
 

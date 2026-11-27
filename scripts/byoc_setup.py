@@ -2,7 +2,7 @@
 # requires-python = ">=3.12,<3.14"
 # dependencies = ["psycopg[binary]>=3.2,<4", "certifi", "boto3"]
 # ///
-"""Set up the BYOC cluster for the MED 2.0 demo (M2).
+"""Set up the BYOC cluster for the MED 2.0 demo (milestone 2).
 
 Steps, in order (each one is safe to re-run):
 
