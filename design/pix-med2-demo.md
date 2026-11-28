@@ -387,6 +387,8 @@ The 7 days is the analysis window; the refund stage follows it.
 | **Pix** | (brand name, not an acronym) | Brazil's instant payment scheme (*arranjo de pagamentos*), run by BCB. Settles 24×7 in real time; a payment is final and, as a rule, irreversible. |
 | **SPI** | Sistema de Pagamentos Instantâneos | BCB's real-time gross settlement system that settles Pix payments between institutions, in reais, around the clock. |
 | **RSFN** | Rede do Sistema Financeiro Nacional | Private network linking BCB and the institutions of the Brazilian payment system. Pix messages to and from the SPI travel over it, not the public internet (endpoints end in `.rsfn.net.br`). |
+| **Conta PI** | Conta Pagamentos Instantâneos (Instant Payments Account) | Each direct SPI participant's settlement account at BCB, funded with the institution's own money. SPI settles every Pix between two Conta PI accounts; customer balances stay in each bank's ledger. Not one account per person. |
+| **STR** | Sistema de Transferência de Reservas | BCB's large-value transfer system. Institutions use it to move money between their reserves account and their Conta PI. |
 | **ICOM** | Interface de Comunicação | The SPI's HTTPS interface on the RSFN through which participants send and receive ISO 20022 messages (pacs.008, pacs.004, TRCK.002…). Documented in BCB's *Manual das Interfaces de Comunicação*. |
 | **DICT** | Diretório de Identificadores de Contas Transacionais | BCB's directory of Pix keys and transactional accounts. Also hosts MED: infraction notifications, fraud marks, refund requests and, in MED 2.0, funds recoveries and tracking graphs. |
 | **PSP** | Prestador de Serviços de Pagamento | Payment service provider: any Pix participant that holds accounts (bank, fintech, payment institution). |
@@ -430,6 +432,7 @@ The 7 days is the analysis window; the refund stage follows it.
 | **MonitorAccount** | Was meant to ask the PSP to watch the account for future blocks. Being retired: DICT always sends `false`. |
 | **ISO 20022** | International financial messaging standard that SPI messages follow. |
 | **pacs.008** | Customer credit transfer: a normal Pix payment. In MED 2.0, PSPs of accounts after the root refund with a pacs.008 where the PSP itself is the payer. |
+| **pacs.002** | Payment status report: the receiving PSP's accept or reject of a `pacs.008`, and SPI's settlement confirmation to both PSPs. |
 | **pacs.004** | Payment return. The root receiver's PSP refunds with a pacs.004, `codigoDevolucao` = `FR01` (fraud). |
 | **IPRT** | Value of the pacs.008 field `finalidadeDaTransacao` (transaction purpose) that MED 2.0 refunds from accounts after the root must use. |
 | **TRCK.002 / CAMT.025** | Messages for reporting book transfers to BCB for tracing, and BCB's per-transaction receipt (up to 500 transactions per message). |

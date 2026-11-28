@@ -335,7 +335,13 @@ Give it about 15 seconds, then trace again. Both edges are now `settled`, and th
 
 ### A pipeline is down when the banks block
 
-Run `prioritize`, then stop Cerrado and block:
+Start from a trace with every edge `settled` (Cerrado's pipeline running), so M2 and M4 are in it. Block needs the prioritize step first:
+
+```bash
+curl -s -X POST localhost:8000/api/recoveries/$R/prioritize | jq -r '.scores[] | "\(if .prioritized then "NI #\(.priority)" else "no NI" end)  \(.account_id)"'
+```
+
+Then stop Cerrado and block:
 
 ```bash
 docker-compose stop connect-cerrado
