@@ -175,7 +175,7 @@ What this shows in Connect: CDC, Bloblang normalization, lookup enrichment with 
 | `pix_ledger` | `end_to_end_id` (both legs in one partition) | on | 1 h (`RETENTION_MS`) | The 90-day history lives only in Iceberg, so "history" in every query is genuinely Iceberg |
 | `med_events` | `recovery_id` | on | short | Recoveries and NIs; past fraud marks feed prioritization; audit trail |
 
-Iceberg partitioned by day of `occurred_at` / `updated_at`, with a 60 s target lag (`ICEBERG_LAG_MS`). REST (representational state transfer) catalog: AWS (Amazon Web Services) Glue (Redpanda SQL doesn't work with the `object_storage` catalog type). [scripts/byoc_setup.py](../scripts/byoc_setup.py) sets all of this up; see the [README](../README.md#moving-to-byoc-m2).
+Iceberg partitioned by day of `occurred_at` / `updated_at`, with a 60 s target lag (`ICEBERG_LAG_MS`). REST (representational state transfer) catalog: AWS (Amazon Web Services) Glue (Redpanda SQL doesn't work with the `object_storage` catalog type). [scripts/byoc_setup.py](../scripts/byoc_setup.py) sets all of this up; see the [README](../README.md#moving-to-byoc-milestone-2).
 
 ## 5. The hard part: tracing without recursion
 

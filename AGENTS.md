@@ -41,7 +41,7 @@ When the code and the design doc disagree, fix one of them in the same change. D
 - `make up`, `make data`, `make scam`, `make report`, `make recover`, `make api`, `make status`, `make topics`.
 - To check that the engine still tells the story, run `make scam`, `make report` and `make recover`, and check for 75% / 5%. Then do the same with `ARGS="--reject CER-001982"` and check for 35%.
 - With `RP_BROKERS` set in `.env`, everything targets the BYOC cluster, and the local Redpanda and Console (compose profile `local`) stay off. Without it, everything runs locally.
-- After switching between local and BYOC, run `make reset` before `make up`. The old replication slots have already sent the existing rows elsewhere.
+- After switching between local and BYOC, or to a new BYOC cluster, run `make reset` before `make up`. The old replication slots have already sent the existing rows elsewhere. `make up` refuses to start when the target changed, or when shell exports disagree with `.env` ([scripts/preflight-up.sh](scripts/preflight-up.sh)).
 - Python runs through `uv` on Python 3.12 (`simulator/` and `app/` are projects; scripts use inline `# /// script` metadata). Don't use the system Python.
 - Podman runs the `docker-compose` commands here.
 

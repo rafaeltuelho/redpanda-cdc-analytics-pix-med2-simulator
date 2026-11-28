@@ -28,7 +28,7 @@ Three roles, and one loop:
 
 ## 0. Before you start
 
-You need the BYOC setup from the [README](../README.md#moving-to-byoc-m2) done (`make byoc-setup`, then `make reset`, `make up`, `make data`).
+You need the BYOC setup from the [README](../README.md#moving-to-byoc-milestone-2) done (`make byoc-setup`), with `RP_BROKERS` set in `.env`. The setup creates the cluster's topics and tables but loads no data.
 
 Open three terminals in the repository root:
 
@@ -38,7 +38,32 @@ Open three terminals in the repository root:
 | B | The engine's API (`make api`) |
 | C | `make logs`, to watch the three CDC pipelines |
 
-Check that everything is running (terminal A):
+### Start the banks and load the history
+
+In terminal A, start Postgres and the three CDC pipelines:
+
+```bash
+make up
+```
+
+Load the banks' data, once per clean state:
+
+```bash
+make data
+```
+
+It creates about 6,000 accounts and 90 days of history: about 120,000 transfers and 244,000 ledger rows. It also plants what the engine will find later: the mules' young accounts and KYC tiers, M3's many inbound transfers from strangers, the earlier recovery that marked M2, and the shop's steady sales. It takes a few minutes, and CDC keeps streaming for a little while after it ends.
+
+**Starting over.** `make reset` stops everything and deletes the banks' Postgres data and replication slots. It doesn't touch the BYOC topics or their Iceberg tables, so after `make reset`, `make up` and `make data`, Redpanda SQL holds two copies of the history. The recovery amounts stay the same, because the trace follows only the new scam's transfers. The history counts double, though, and earlier runs' NIs stay as prior MED marks. For a fully clean cluster:
+
+1. Delete the two topics.
+2. Run `make byoc-teardown` to delete their Glue tables and S3 files (see [Tear down after the demo](../README.md#tear-down-after-the-demo)).
+3. Run `make byoc-setup` to create them again.
+4. Run `make reset`, `make up` and `make data`.
+
+This sequence hasn't been tested on a live cluster yet.
+
+### Check that everything is running
 
 ```bash
 make status
@@ -106,7 +131,7 @@ What happens:
 - Lines starting with `stage:` reset the mules to their starting balances (M1 R$200, the others R$0). This undoes the money earlier runs moved, so the numbers are always the same.
 - Then six transfers: victim → M1 R$5,000 (the root transaction), M1 → M2, M3 and the shop, M2 → M4, and M4's cash-out.
 
-Terminal C stays quiet: the pipelines log only startups, warnings and errors, and the records flow anyway. In `make pg BANK=vento`, see both legs of the M1 → M3 book transfer (same bank, same end-to-end ID):
+Terminal C shows one `cdc insert ledger_entries -> dev_pix_ledger` line per leg, with the account, direction, amount and counterparty. Set `CDC_LOG=false` in `.env` and run `make up` to turn these lines off. In `make pg BANK=vento`, see both legs of the M1 → M3 book transfer (same bank, same end-to-end ID):
 
 ```sql
 SELECT end_to_end_id, account_id, direction, amount_cents, occurred_at
@@ -160,33 +185,197 @@ curl -s localhost:8000/api/recoveries | jq '.[0]'
 
 ## 4. Rastreio: follow the money
 
+This is the core of MED 2.0. MED 1.0 could block money only at the first account that received it. Rastreio follows the money past that account, so the banks can block it wherever it went next.
+
+The trace builds a graph:
+- **Nodes** are accounts.
+- **Edges** are transfers.
+- Each edge carries its **taint**: how much of the transfer is the victim's money.
+
+It starts from the root transaction and grows one ring at a time. Each ring is one Redpanda SQL query that asks: **where did the scam money go from these accounts?** The accounts a query asks about are the **frontier**.
+
+### Run it
+
 ```bash
 curl -s -X POST localhost:8000/api/recoveries/$R/trace -H 'Content-Type: application/json' -d '{}' | jq -r '.trace.edges[] | "hop \(.hop)  \(.src) -> \(.dst)  \(.taint) of \(.amount)  \(.state)"'
 ```
 
-You get six edges in three hops, and the cash-out as the last edge. Where the trail stops for each account:
+You get six edges: the root edge (hop 0), five more in hops 1 to 3, and the cash-out as the last edge. Where the trail stops for each account:
 
 ```bash
 curl -s localhost:8000/api/recoveries/$R | jq -r '.trace.nodes[] | select(.kind == "account") | "\(.account_id)  in \(.taint_in)  out \(.taint_out)  stop: \(.stop)"'
 ```
 
-Now look at the SQL the engine ran:
+`in` is the taint that reached the account, `out` is the taint it passed on, and `in` − `out` is still there to block.
 
-```bash
-curl -s 'localhost:8000/api/queries' | jq -r '.[] | select(.stage == "Rastreio") | "\(.ms) ms  \(.rows) rows  \(.title)"'
-```
+### What happens, query by query
 
-```bash
-curl -s 'localhost:8000/api/queries' | jq -r '[.[] | select(.title | startswith("Hop 1"))][-1].sql'
-```
+| Query | Frontier (window starts when its taint arrived) | Rows back | What the engine does with them |
+|---|---|---|---|
+| Root lookup (hop 0) | — | Victim → M1 R$5,000 | M1 gets R$5,000 of taint and becomes the first frontier |
+| Hop 1 | M1 | → M2 R$3,000, → M3 R$1,500, → shop R$450 | FIFO: all three are fully tainted. R$50 of taint stays at M1 |
+| Hop 2 | M2, M3, shop | M2 → M4 R$2,500 | M2's R$2,500 is fully tainted, and R$500 stays at M2. M3 and the shop send nothing, so they're `at_rest` |
+| Hop 3 | M4 | Cash-out R$1,000 | The money leaves Pix: the cash-out edge, and M4's stop is `cash_out`. R$1,500 stays at M4 |
 
-Copy that hop 1 statement into `make sql` and run it yourself. It's a self-join of `pix_ledger` on the end-to-end ID: the debit leg (money leaving the frontier account) paired with its credit leg (money arriving). The frontier filter gives each account its own time window, which starts when the scam money arrived. Redpanda SQL has no `WITH RECURSIVE`, so the engine runs one of these per hop. You can confirm that yourself:
+There's no hop 4, because the frontier is empty.
+
+**The root lookup** finds the victim's payment by its end-to-end ID. It pairs the DEBIT leg (the victim's bank) with the CREDIT leg (the receiver's bank). The taint is the smaller of the payment and the contested amount, R$5,000 here. The time M1 was credited starts M1's `HopWindow`.
+
+**Each hop query** is a self-join of `pix_ledger` on the end-to-end ID:
+- `d`, the DEBIT leg, is money leaving a frontier account.
+- `c`, the CREDIT leg, shows where it arrived, and the receiver's KYC tier and account age.
+
+The `WHERE` clause holds three of the four DICT parameters:
+- **`MinTransactionAmount`:** `d.amount_cents >= …`.
+- **`HopWindow`, one condition per frontier account:** the account, plus `d.occurred_at` from when its taint arrived until that time plus the window. Each account has its own clock: M2's window starts when M2 was credited, not when the victim paid.
+- **Transfer types:** `d.entry_type IN ('PIX', 'CASH_OUT')`, so MED refunds from earlier runs are never traced.
+
+It's a `LEFT JOIN`. A debit whose credit leg hasn't reached the topic yet comes back with an empty `c`, and becomes an **in-flight** edge (§9).
+
+**What the SQL doesn't do:** it returns every qualifying debit, not only the tainted ones. The engine applies the rest in Python ([trace.py](../app/med2/trace.py)):
+- **FIFO:** each account's debits take its taint oldest first, until the taint runs out. Later debits aren't tainted, and they don't become edges.
+- **`MaxTransactions`:** a counter across all hops.
+- **`MaxHops`:** the loop's limit.
+- **The next frontier:** the receivers, each with its taint and the time it arrived.
+- **Stop reasons:** `at_rest`, `cash_out`, `max_hops`, `max_transactions` or `in_flight`.
+
+**How the taint is shared (FIFO):** M1 received R$5,000 of scam money, on top of its own R$200. Its next debits take the scam money oldest first:
+
+| M1 | Taint left | Balance |
+|---|---|---|
+| Victim pays R$5,000 | 5,000 | 5,200 |
+| → M2 R$3,000 | 2,000 | 2,200 |
+| → M3 R$1,500 | 500 | 700 |
+| → shop R$450 | 50 | 250 |
+
+R$50 of scam money stays at M1, with M1's own R$200. If M1 had sent R$6,000 in one transfer, only R$5,000 of it would be tainted.
+
+Redpanda SQL has no `WITH RECURSIVE`, so the engine can't ask for the whole trail in one statement. It runs one query per hop, which also makes each ring a visible step on stage. You can confirm that yourself:
 
 ```sql
 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3) SELECT i FROM n;
 ```
 
-**How the taint is shared (FIFO):** M1 received R$5,000 of scam money. Its next debits take that money oldest first: R$3,000 to M2, R$1,500 to M3, R$450 to the shop. That's R$4,950; R$50 of scam money stays at M1, with M1's own R$200.
+### What one recursive statement would look like
+
+With `WITH RECURSIVE`, as in PostgreSQL, the whole trail could be one statement. This doesn't run on Redpanda SQL 1.5.3. It's here to show the shape:
+
+```sql
+WITH RECURSIVE trail AS (
+  -- Anchor: the root transaction
+  SELECT 0 AS hop, d.end_to_end_id, d.account_id AS from_acct,
+         c.ispb AS to_ispb, c.account_id AS to_acct,
+         d.amount_cents, d.entry_type, c.occurred_at AS arrived_at
+  FROM default_redpanda_catalog=>dev_pix_ledger d
+  JOIN default_redpanda_catalog=>dev_pix_ledger c
+    ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
+  WHERE d.direction = 'DEBIT' AND d.end_to_end_id = 'E1111…'           -- root E2E ID
+  UNION ALL
+  -- Recursive step: one hop further from every account reached so far
+  SELECT t.hop + 1, d.end_to_end_id, d.account_id,
+         c.ispb, c.account_id,
+         d.amount_cents, d.entry_type, c.occurred_at
+  FROM trail t
+  JOIN default_redpanda_catalog=>dev_pix_ledger d
+    ON d.ispb = t.to_ispb AND d.account_id = t.to_acct AND d.direction = 'DEBIT'
+   AND d.occurred_at >= t.arrived_at
+   AND d.occurred_at <  t.arrived_at + INTERVAL '6 hours'              -- HopWindow
+   AND d.amount_cents >= 5000                                          -- MinTransactionAmount
+   AND d.entry_type IN ('PIX', 'CASH_OUT')
+  LEFT JOIN default_redpanda_catalog=>dev_pix_ledger c
+    ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
+  WHERE t.hop < 5                                                      -- MaxHops
+    AND t.to_acct IS NOT NULL                                          -- a cash-out or in-flight edge ends its branch
+)
+SELECT * FROM trail ORDER BY hop, arrived_at;
+```
+
+It finds the same edges in one round trip, but some things are still missing:
+- **No FIFO.** Every qualifying debit counts as fully tainted, even after the account's taint has run out. FIFO needs a running total over each account's debits, and PostgreSQL doesn't allow aggregates in the recursive part.
+- **No `MaxTransactions`.** The statement can't stop after a total number of transfers.
+- **No cycle protection.** If money loops back to an account already in the trail, the trail visits it again. PostgreSQL 14+ has a `CYCLE` clause for this.
+- **No steps to show.** It's one opaque statement, while hop by hop shows each ring as it grows.
+
+So even if a later Redpanda SQL release adds recursion, the demo would keep the hop-by-hop trace (see `AGENTS.md`), and the recursive version would be a contrast slide.
+
+### Showcase: two or three queries before the UI
+
+To show Redpanda SQL on stage before the UI, run these in `make sql` after `make scam`. Replace the end-to-end ID with the `root transaction:` line `make scam` printed.
+
+> **Not yet run on the cluster.** The engine's own statements are tested, but these hand-written versions aren't, in particular the `WITH root AS` join with an `INTERVAL`. Test them before going on stage. If one fails, paste the engine's statement from `/api/queries` instead (see "Trace it yourself in SQL" above).
+
+**1. The root transaction, its two legs joined across two banks:**
+
+```sql
+SELECT d.institution AS payer_bank, d.account_id AS payer,
+       c.institution AS receiver_bank, c.account_id AS receiver,
+       d.amount_cents, c.occurred_at AS credited_at
+FROM default_redpanda_catalog=>dev_pix_ledger d
+JOIN default_redpanda_catalog=>dev_pix_ledger c
+  ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
+WHERE d.direction = 'DEBIT' AND d.end_to_end_id = 'E1111…';
+```
+
+What to say: two banks' ledgers, streamed by CDC into one topic, joined on the Pix end-to-end ID.
+
+**2. Hop 1: where M1 sent the money within `HopWindow`.** The window starts at the root's credit time, which a plain `WITH` provides, so you don't paste a timestamp:
+
+```sql
+WITH root AS (
+  SELECT c.ispb, c.account_id, c.occurred_at AS arrived
+  FROM default_redpanda_catalog=>dev_pix_ledger d
+  JOIN default_redpanda_catalog=>dev_pix_ledger c
+    ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
+  WHERE d.direction = 'DEBIT' AND d.end_to_end_id = 'E1111…'
+)
+SELECT d.account_id AS from_acct, c.institution AS to_bank, c.account_id AS to_acct,
+       d.amount_cents, d.occurred_at - r.arrived AS after_arrival
+FROM root r
+JOIN default_redpanda_catalog=>dev_pix_ledger d
+  ON d.ispb = r.ispb AND d.account_id = r.account_id AND d.direction = 'DEBIT'
+ AND d.occurred_at >= r.arrived AND d.occurred_at < r.arrived + INTERVAL '6 hours'
+ AND d.amount_cents >= 5000 AND d.entry_type IN ('PIX', 'CASH_OUT')
+LEFT JOIN default_redpanda_catalog=>dev_pix_ledger c
+  ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
+ORDER BY d.occurred_at;
+```
+
+Expect three rows: M2, M3 and the shop, seconds after the money arrived. What to say: this is one ring of the graph, and the engine runs one of these per hop.
+
+**3. The history behind the scores, live and Iceberg in one query:**
+
+```sql
+SELECT account_id, COUNT(*) AS inbound_90d, COUNT(DISTINCT counterparty_acct) AS senders,
+       MIN(occurred_at) AS first_seen
+FROM default_redpanda_catalog=>dev_pix_ledger
+WHERE account_id IN ('VEN-000417', 'VEN-003391', 'CER-000088') AND direction = 'CREDIT'
+  AND occurred_at >= NOW() - INTERVAL '90 days'
+GROUP BY account_id ORDER BY account_id;
+```
+
+What to say: the scam's rows are seconds old and still in the topic. The rest goes back 90 days and lives only in Iceberg, because the topic keeps one hour. M3 is 9 days old with transfers from many strangers. The shop has a steady stream of sales.
+
+### Trace it yourself in SQL
+
+`/api/queries` lists every Redpanda SQL statement the engine has run since `make api` started, in order: `seq`, `stage`, `title`, latency, row count and the SQL with its parameters already filled in. Each trace call adds a new set, so take the statements from the last root lookup onwards. An overview:
+
+```bash
+curl -s localhost:8000/api/queries | jq -r '([to_entries[] | select(.value.title | startswith("Root transaction")) | .key] | last) as $i | .[$i:][] | select(.stage == "Rastreio") | "\(.seq)  \(.ms) ms  \(.rows) rows  \(.title)"'
+```
+
+The full statements, ready to paste into `make sql`:
+
+```bash
+curl -s localhost:8000/api/queries | jq -r '([to_entries[] | select(.value.title | startswith("Root transaction")) | .key] | last) as $i | .[$i:][] | select(.stage == "Rastreio") | "-- \(.seq) \(.title)\n\(.sql);\n"'
+```
+
+Run them in order and compare each result with the table above:
+- **Root lookup:** one row, M1's credit time in `credited_at`.
+- **Hop 1:** M1's three debits. The frontier filter uses M1's `credited_at` from the root row.
+- **Hop 2:** M2's debit to M4. The filter uses M2's, M3's and the shop's credit times from hop 1.
+- **Hop 3:** M4's cash-out. The cash-out has no credit leg: the money left Pix.
+
+The FIFO shares are the one thing to work out by hand. Go down each account's rows in `debited_at` order and subtract until the taint runs out. If the trace had to wait for a credit leg, you'll also see "did the in-flight transfers land?" queries between hops.
 
 **Try the four DICT parameters.** Re-tracing is safe until you run Bloqueio:
 

@@ -29,6 +29,7 @@ x-connect-env: &connect-env
   TOPIC_PREFIX: ${TOPIC_PREFIX:-}
   SLOT_PREFIX: ${SLOT_PREFIX:-med_dev}
   LOG_LEVEL: ${LOG_LEVEL:-info}
+  CDC_LOG: ${CDC_LOG:-true}
 
 services:
   postgres:

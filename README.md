@@ -80,7 +80,7 @@ make report
 make peek-med
 ```
 
-`make traffic` writes live background transfers until Ctrl+C. `make reset` deletes all data.
+`make logs` shows one line per CDC event (set `CDC_LOG=false` in `.env` to turn that off, for example before `make data`). `make traffic` writes live background transfers until Ctrl+C. `make reset` deletes all data.
 
 ## Verified in milestone 1
 
@@ -162,6 +162,13 @@ make data
 ```
 
 When `.env` sets `RP_BROKERS`, `make up` starts only Postgres and the three pipelines, and the local Redpanda and Console (compose profile `local`) stay off. `make topics`, `make peek-ledger` and `make peek-med` then read the BYOC topics, using the SASL user from `.env`. The reset matters: the old replication slots have already sent the existing rows to the local Redpanda, so new slots are needed to copy everything again.
+
+`make up` checks three things first ([scripts/preflight-up.sh](scripts/preflight-up.sh)), and stops with what to fix:
+- No connection setting is exported in your shell with a value that differs from `.env`. Compose prefers shell variables over `.env`, so a stale export would point the pipelines at the wrong cluster.
+- On BYOC, `.env` has the SASL user and password, the Schema Registry URL and `TOPIC_PREFIX`.
+- The banks' Postgres was last streamed to the same cluster that `.env` names now. If it wasn't, run `make reset` first. `make up` records the target in `.stack-target` (gitignored), and `make reset` deletes it.
+
+`SKIP_PREFLIGHT=1 make up` skips the checks.
 
 ## Milestone 2: Iceberg and Redpanda SQL (verified on BYOC)
 

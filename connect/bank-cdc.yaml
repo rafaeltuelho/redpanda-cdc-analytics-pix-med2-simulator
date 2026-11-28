@@ -97,6 +97,30 @@ pipeline:
                 root.cdc_op = @operation
                 root.cdc_commit_ts = if @commit_ts_ms != null { @commit_ts_ms.number() } else { null }
 
+    # One log line per CDC event, before encoding. Set CDC_LOG=false to turn it off,
+    # for example before `make data` (about 244,000 rows).
+    - switch:
+        - check: env("CDC_LOG").or("true") == "true"
+          processors:
+            - log:
+                level: INFO
+                message: 'cdc ${! @operation } ${! @table } -> ${! @topic }'
+                fields_mapping: |
+                  root.key = @key
+                  if @table == "ledger_entries" {
+                    root.account = this.account_id
+                    root.direction = this.direction
+                    root.amount_cents = this.amount_cents
+                    root.entry_type = this.entry_type
+                    root.counterparty = this.counterparty_acct
+                  } else {
+                    root.recovery_id = this.recovery_id
+                    root.status = this.status
+                    root.ni_id = this.ni_id.or(deleted())
+                    root.account = this.account_id.or(deleted())
+                    root.blocked_cents = this.blocked_cents.or(deleted())
+                  }
+
     - schema_registry_encode:
         url: ${SR_URL}
         subject: '${! @topic }-value'

@@ -22,6 +22,7 @@ endif
 .PHONY: up down reset ps logs seed backfill data traffic scam report status topics peek-ledger peek-med recover api sql pg byoc-plan byoc-setup byoc-create-plan byoc-create byoc-teardown-plan byoc-teardown
 
 up:            ## start Postgres and the three CDC pipelines (plus local Redpanda and Console unless BYOC)
+	@scripts/preflight-up.sh
 ifeq ($(BYOC),1)
 	@echo "BYOC: pipelines write to $(call ENV_VAL,RP_BROKERS); local Redpanda and Console stay off"
 	@$(COMPOSE) --profile local stop redpanda console >/dev/null 2>&1 || true
@@ -33,6 +34,7 @@ down:          ## stop everything, keep data
 
 reset:         ## stop everything and delete all local data (databases, local topics, slots)
 	$(COMPOSE) --profile local down -v
+	rm -f .stack-target
 
 ps:
 	$(COMPOSE) --profile local ps
