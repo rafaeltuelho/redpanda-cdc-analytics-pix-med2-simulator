@@ -1,0 +1,24 @@
+<section id="demo" class="dark" style="justify-content:space-between">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">A demo</p>
+<h2 class="page">Como a demo conta a história</h2>
+<p class="lede" style="width:1500px">Uma vítima no Banco Aurora paga R$ 5.000 a um falso vendedor. Em menos de cinco minutos, o dinheiro chega a quatro contas laranja em três bancos.</p>
+</div>
+<div class="nums rise" style="--i:1">
+<div class="numcard"><p class="bignum accent">75%</p><p class="small">R$ 3.750 de volta com o MED 2.0: rastreados, bloqueados e devolvidos em três bancos</p></div>
+<div class="numcard"><p class="bignum">5%</p><p class="small">R$ 250 com o MED 1.0: só o que restou na primeira conta</p></div>
+</div>
+<div class="pieces rise" style="--i:2">
+<div class="piece"><h3>Redpanda Connect</h3><p class="small">postgres_cdc une os lançamentos de três bancos em um só fluxo</p></div>
+<div class="piece"><h3>Tópicos Iceberg</h3><p class="small">90 dias de histórico, além da retenção de 1 h do tópico</p></div>
+<div class="piece"><h3>Redpanda SQL</h3><p class="small">Uma consulta por salto, sobre dados ao vivo e históricos</p></div>
+</div>
+<p class="cta rise" style="--i:3"><a href="https://claude.ai/artifact/X8oDQw9CWuB2VfbWjG5UgP">Abrir a animação passo a passo</a></p>
+<aside>Comece pelo desfecho: o MED 1.0 teria recuperado R$ 250 (5%), o que restou em M1. O MED 2.0 recupera R$ 3.750 (75%). Se o Cerrado rejeitar a NI de M2, cai para R$ 1.750 (35%), porque o ramo de M4 fica desconectado da raiz.
+
+Três peças da Redpanda contam a história. O Redpanda Connect faz o streaming do razão Postgres de cada banco com postgres_cdc para um único tópico pix_ledger. Os tópicos com Iceberg guardam 90 dias de histórico em tabelas abertas, além da retenção de uma hora do tópico: é esse histórico que alimenta a priorização (“marcada em um caso MED há 3 semanas”). O Redpanda SQL roda uma consulta por salto do rastreio sobre dados ao vivo mais o histórico, cerca de 400 ms cada.
+
+Toda ação (NIs, bloqueios, decisões, devoluções) é uma escrita no Postgres de um banco que volta pelo CDC (captura de dados de alteração). O Redpanda SQL continua somente leitura.
+
+Clique no botão para abrir a animação em outra aba. Teclas: → termina a cena atual ou avança, ← volta, Espaço pausa, H esconde o painel de narração, F entra em tela cheia. A cena 7 tem um botão que a repete com o Cerrado rejeitando a NI de M2.</aside>
+</section>

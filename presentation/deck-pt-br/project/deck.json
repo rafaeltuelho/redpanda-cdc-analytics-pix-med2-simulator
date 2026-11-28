@@ -1,0 +1,21 @@
+{
+  "v": 5,
+  "createdOnFiles": {"v": 1, "at": "2026-11-28T12:00:00Z"},
+  "lists": "css",
+  "format": {"v": 1, "shared": ["project/deck.css"]},
+  "title": "A história do Pix MED 2.0",
+  "cover": "cover",
+  "order": ["cover", "pix", "why-med2", "stages", "demo"],
+  "sections": {
+    "s1": {"description": "Como o Pix move dinheiro entre dois bancos", "start": "cover"},
+    "s2": {"description": "Por que o MED 2.0 existe e como funciona uma recuperação de valores", "start": "why-med2"},
+    "s3": {"description": "A história da demo e o link para a animação", "start": "demo"}
+  },
+  "faces": {
+    "instrument-serif": {"family": "Instrument Serif", "href": "https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&display=swap"},
+    "space-grotesk": {"family": "Space Grotesk", "href": "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&display=swap"}
+  },
+  "designSystems": [
+    {"title": "Powerpoint Builder", "namespace": "redpanda", "artifact": "https://claude.ai/artifact/DSLZY39T1h7cgu6rwibjoA", "version": "1795625734-f832", "copiedAt": "2026-11-28T12:00:00Z"}
+  ]
+}

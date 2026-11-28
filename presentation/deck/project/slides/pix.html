@@ -1,0 +1,39 @@
+<section id="pix">
+<p class="eyebrow">Pix · how it works</p>
+<h2 class="page">How a Pix moves</h2>
+<p class="lede">Two ledger legs, one EndToEndId. BCB settles bank to bank, never customer to customer.</p>
+<!-- host 1664x576
+  BCB band 600,0,464,576   DICT 640,84,384,132   SPI 640,260,384,236
+  PSP A 0,170,400,220      PSP B 1264,170,400,220
+  Payer 0,456,400,120      Payee 1264,456,400,120 -->
+<div class="host fade" style="height:576px; margin-top:16px; --i:1">
+<div class="band" style="left:600px; top:0; width:464px; height:576px"><p class="eyebrow" style="font-size:24px">BCB · on the RSFN</p></div>
+<div class="box" style="left:640px; top:84px; width:384px; height:132px"><h3>DICT</h3><p class="small">Directory of Pix keys</p></div>
+<div class="box ink" style="left:640px; top:260px; width:384px; height:236px"><h3>SPI</h3><p class="small">Moves money between the banks’ Conta PI accounts at BCB</p><p class="small" style="color:#ED8346">4 · Gross, real time, final</p></div>
+<div class="box" style="left:0; top:170px; width:400px; height:220px"><p class="label">Payer’s PSP</p><h3>Bank A</h3><p class="small">Posts the DEBIT leg in its own ledger</p></div>
+<div class="box" style="left:1264px; top:170px; width:400px; height:220px"><p class="label">Payee’s PSP</p><h3>Bank B</h3><p class="small">Posts the CREDIT leg, same EndToEndId</p></div>
+<div class="box" style="left:0; top:456px; width:400px; height:120px; padding:16px 24px"><h3>Payer</h3><p class="small">Customer at Bank A</p></div>
+<div class="box" style="left:1264px; top:456px; width:400px; height:120px; padding:16px 24px"><h3>Payee</h3><p class="small">Customer at Bank B</p></div>
+<x-connector class="edge" x1="200" y1="456" x2="200" y2="390"></x-connector>
+<x-connector class="edge" x1="200" y1="170" x2="640" y2="150" route="vh"></x-connector>
+<x-connector class="edge" x1="400" y1="300" x2="640" y2="300"></x-connector>
+<x-connector class="edge" x1="1024" y1="300" x2="1264" y2="300"></x-connector>
+<x-connector class="edge-back" x1="1264" y1="360" x2="1024" y2="360"></x-connector>
+<x-connector class="edge-back" x1="640" y1="360" x2="400" y2="360"></x-connector>
+<x-connector class="edge" x1="1464" y1="390" x2="1464" y2="456"></x-connector>
+<p class="tag" style="left:216px; top:406px; width:340px">Pays to a Pix key</p>
+<p class="tag" style="left:216px; top:104px; width:360px">1 · Key lookup</p>
+<p class="tag" style="left:420px; top:256px; width:200px">2 · pacs.008</p>
+<p class="tag" style="left:1044px; top:256px; width:200px">3 · pacs.008</p>
+<p class="tag muted" style="left:1036px; top:368px; width:224px">pacs.002 accept</p>
+<p class="tag muted" style="left:416px; top:368px; width:210px">5 · confirmed</p>
+<p class="tag" style="left:1262px; top:406px; width:186px; text-align:right">6 · credited</p>
+</div>
+<aside>Walk it left to right. 1: the payer’s bank asks DICT, BCB’s directory of Pix keys, which bank and account the key belongs to. 2: it debits the payer and sends an ISO 20022 pacs.008 to SPI with the EndToEndId. 3: SPI forwards it, and the receiving bank checks the account and answers with a pacs.002. 4: SPI moves the money from the payer bank’s Conta PI to the receiver bank’s Conta PI at BCB: gross, real time, final. 5: SPI confirms to both banks. 6: the receiving bank credits its customer within seconds.
+
+Two points to land: SPI never touches a customer account (a Conta PI is one per institution, funded with the bank’s own money), and both ledger legs carry the same EndToEndId. That ID is what the demo joins on.
+
+The demo simplifies: the simulator skips steps 1 to 5 and writes the two legs straight into the two banks’ Postgres. Banks talk to SPI through ICOM, an HTTPS interface on the RSFN; they pull incoming messages by long polling.
+
+Unverified: this flow comes from general knowledge of the BCB manuals, not the manuals themselves. Check the Manual de Fluxos do SPI and the Manual das Interfaces de Comunicação before presenting it as fact.</aside>
+</section>

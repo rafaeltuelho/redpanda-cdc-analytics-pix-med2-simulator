@@ -1,0 +1,24 @@
+<section id="demo" class="dark" style="justify-content:space-between">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">The demo</p>
+<h2 class="page">How the demo plays it</h2>
+<p class="lede" style="width:1500px">A victim at Banco Aurora pays R$5,000 to a fake seller. In under five minutes it reaches four mule accounts at three banks.</p>
+</div>
+<div class="nums rise" style="--i:1">
+<div class="numcard"><p class="bignum accent">75%</p><p class="small">R$3,750 back with MED 2.0: traced, blocked and refunded across three banks</p></div>
+<div class="numcard"><p class="bignum">5%</p><p class="small">R$250 with MED 1.0: only what was left at the first account</p></div>
+</div>
+<div class="pieces rise" style="--i:2">
+<div class="piece"><h3>Redpanda Connect</h3><p class="small">postgres_cdc turns three bank ledgers into one stream</p></div>
+<div class="piece"><h3>Iceberg topics</h3><p class="small">90 days of history, past the topic’s 1 h retention</p></div>
+<div class="piece"><h3>Redpanda SQL</h3><p class="small">One query per hop, over live and historical data</p></div>
+</div>
+<p class="cta rise" style="--i:3"><a href="https://claude.ai/artifact/X8oDQw9CWuB2VfbWjG5UgP">Open the step-by-step animation</a></p>
+<aside>The punchline first: MED 1.0 would have recovered R$250 (5%), what was left at M1. MED 2.0 recovers R$3,750 (75%). If Cerrado rejects M2’s NI, it drops to R$1,750 (35%), because M4’s branch is cut off from the root.
+
+Three Redpanda pieces carry the story. Redpanda Connect streams each bank’s Postgres ledger with postgres_cdc into one pix_ledger topic. Iceberg-enabled topics keep 90 days of history in open tables, past the topic’s one-hour retention: that history drives the prioritization (“marked in a MED case 3 weeks ago”). Redpanda SQL runs one query per trace hop over live plus history, about 400 ms each.
+
+Every action (NIs, blocks, decisions, refunds) is a write into a bank’s Postgres that comes back through CDC. Redpanda SQL stays read-only.
+
+Click the button to open the animation in its own tab. Keys: → finishes the current scene or moves on, ← goes back, Space pauses, H hides the narration panel, F goes full screen. Scene 7 has a button that replays it with Cerrado rejecting M2’s NI.</aside>
+</section>

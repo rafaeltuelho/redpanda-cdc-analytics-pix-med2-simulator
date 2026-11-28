@@ -1,0 +1,24 @@
+<section id="stages" class="gray">
+<p class="eyebrow">MED 2.0 · Recuperação de Valores</p>
+<h2 class="page">How a funds recovery runs</h2>
+<div class="grid4" style="margin-top:40px">
+<div class="card rise" style="--i:1"><p class="num">01</p><h3>Instauração</h3><p class="gloss">Open</p><p class="small">The victim’s PSP opens a funds recovery in DICT on the root transaction</p></div>
+<div class="card rise" style="--i:2"><p class="num">02 · new</p><h3>Rastreio</h3><p class="gloss">Trace</p><p class="small">DICT follows the money from the root, hop by hop, within four limits</p></div>
+<div class="card rise" style="--i:3"><p class="num">03 · new</p><h3>Priorização</h3><p class="gloss">Prioritize</p><p class="small">An algorithm picks which traced transfers get an infraction notification (NI)</p></div>
+<div class="card rise" style="--i:4"><p class="num">04</p><h3>Bloqueio</h3><p class="gloss">Block</p><p class="small">Each receiving PSP blocks the balance its NI asks for</p></div>
+<div class="card rise" style="--i:5"><p class="num">05</p><h3>Análise</h3><p class="gloss">Analyse</p><p class="small">Receiving PSPs accept or reject each NI within 7 days</p></div>
+<div class="card rise" style="--i:6"><p class="num">06</p><h3>Devolução</h3><p class="gloss">Refund</p><p class="small">DICT sends refund requests one at a time, root’s receiver first</p></div>
+<div class="card rise" style="--i:7"><p class="num">07</p><h3>Conclusão</h3><p class="gloss">Close</p><p class="small">DICT tells the victim’s PSP the recovery is closed</p></div>
+<div class="card ink rise" style="--i:8"><p class="num">The rule</p><h3>Connected branches only</h3><p class="small">An account is refunded only if every NI on its path from the root was accepted</p></div>
+</div>
+<aside>The payer’s PSP (payment service provider: the victim’s bank) opens a Funds Recovery in DICT on the root transaction, the payment the victim contests. From there:
+
+Rastreio: DICT, with BCB’s GRAF component, traces from the root. The PSP sets four limits: MinTransactionAmount, HopWindow (time between money in and money out of an account), MaxHops and MaxTransactions.
+Priorização: an algorithm picks which traced transfers get an NI. Not all do. In INTERACTIVE mode the PSP can re-run the trace with other parameters and use its own prioritization. The demo runs INTERACTIVE.
+Bloqueio: NIs go to the receiving PSPs, which block the balance. NIs leaving a node never ask for more than was asked at that node.
+Análise: up to 7 days per NI. Every accepted NI marks the receiver as a fraudster in DICT, but only branches connected to the root can be refunded.
+Devolução: the payer’s PSP has up to 72 h to start refunds. DICT sends them one at a time, first to the root’s receiver, then in priority order, each capped at what is still owed. Refunds from accounts after the root are new Pix payments (pacs.008), not reversals.
+Conclusão: DICT tells the payer’s PSP the recovery is closed.
+
+Stages 02 and 03 are what MED 1.0 never had: it sent one NI, to the first receiver only.</aside>
+</section>

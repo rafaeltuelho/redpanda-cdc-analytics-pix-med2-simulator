@@ -1,0 +1,24 @@
+<section id="stages" class="gray">
+<p class="eyebrow">MED 2.0 · Recuperação de Valores</p>
+<h2 class="page">Como funciona a recuperação</h2>
+<div class="grid4" style="margin-top:40px">
+<div class="card rise" style="--i:1"><p class="num">01</p><h3>Instauração</h3><p class="gloss">abrir o caso</p><p class="small">O PSP da vítima abre no DICT a recuperação de valores da transação raiz</p></div>
+<div class="card rise" style="--i:2"><p class="num">02 · nova</p><h3>Rastreio</h3><p class="gloss">seguir o dinheiro</p><p class="small">O DICT segue o dinheiro desde a raiz, salto a salto, com quatro limites</p></div>
+<div class="card rise" style="--i:3"><p class="num">03 · nova</p><h3>Priorização</h3><p class="gloss">escolher as NIs</p><p class="small">Um algoritmo escolhe quais transferências recebem notificação de infração (NI)</p></div>
+<div class="card rise" style="--i:4"><p class="num">04</p><h3>Bloqueio</h3><p class="gloss">reter o saldo</p><p class="small">Cada PSP recebedor faz o bloqueio cautelar do saldo pedido na sua NI</p></div>
+<div class="card rise" style="--i:5"><p class="num">05</p><h3>Análise</h3><p class="gloss">julgar cada NI</p><p class="small">Os PSPs recebedores aceitam ou rejeitam cada NI em até 7 dias</p></div>
+<div class="card rise" style="--i:6"><p class="num">06</p><h3>Devolução</h3><p class="gloss">devolver à vítima</p><p class="small">O DICT pede as devoluções uma a uma, primeiro ao recebedor da raiz</p></div>
+<div class="card rise" style="--i:7"><p class="num">07</p><h3>Conclusão</h3><p class="gloss">encerrar o caso</p><p class="small">O DICT avisa o PSP da vítima que a recuperação foi encerrada</p></div>
+<div class="card ink rise" style="--i:8"><p class="num">A regra</p><h3>Só ramos conectados</h3><p class="small">Uma conta só devolve se toda NI no caminho desde a raiz foi aceita</p></div>
+</div>
+<aside>O PSP do pagador (prestador de serviços de pagamento: o banco da vítima) abre no DICT uma recuperação de valores sobre a transação raiz, o pagamento que a vítima contesta. A partir daí:
+
+Rastreio: o DICT, com o componente GRAF do BCB, rastreia a partir da raiz. O PSP define quatro limites: MinTransactionAmount, HopWindow (tempo entre a entrada e a saída do dinheiro de uma conta), MaxHops e MaxTransactions.
+Priorização: um algoritmo escolhe quais transferências rastreadas recebem uma NI. Nem todas recebem. No modo INTERACTIVE, o PSP pode refazer o rastreio com outros parâmetros e usar a sua própria priorização. A demo roda em INTERACTIVE.
+Bloqueio: as NIs vão para os PSPs recebedores, que fazem o bloqueio cautelar do saldo. As NIs que saem de um nó nunca pedem mais do que foi pedido naquele nó.
+Análise: até 7 dias por NI. Toda NI aceita gera uma marcação de fraude do recebedor no DICT, mas só os ramos conectados à raiz podem ser devolvidos.
+Devolução: o PSP do pagador tem até 72 h para iniciar as devoluções. O DICT as envia uma a uma, primeiro ao recebedor da raiz e depois por ordem de prioridade, cada uma limitada ao que ainda falta devolver. As devoluções das contas depois da raiz são novos Pix (pacs.008), não estornos.
+Conclusão: o DICT avisa o PSP do pagador que a recuperação foi encerrada.
+
+As etapas 02 e 03 são o que o MED 1.0 nunca teve: ele enviava uma única NI, só para o primeiro recebedor.</aside>
+</section>

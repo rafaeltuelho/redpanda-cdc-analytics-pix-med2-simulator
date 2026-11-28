@@ -1,0 +1,39 @@
+<section id="pix">
+<p class="eyebrow">Pix · como funciona</p>
+<h2 class="page">O caminho de um Pix</h2>
+<p class="lede">Dois lançamentos, um EndToEndId. O BCB liquida de banco para banco, nunca entre clientes.</p>
+<!-- host 1664x576
+  BCB band 600,0,464,576   DICT 640,84,384,132   SPI 640,260,384,236
+  PSP A 0,170,400,220      PSP B 1264,170,400,220
+  Payer 0,456,400,120      Payee 1264,456,400,120 -->
+<div class="host fade" style="height:576px; margin-top:16px; --i:1">
+<div class="band" style="left:600px; top:0; width:464px; height:576px"><p class="eyebrow" style="font-size:24px">BCB · na RSFN</p></div>
+<div class="box" style="left:640px; top:84px; width:384px; height:132px"><h3>DICT</h3><p class="small">Diretório de chaves Pix</p></div>
+<div class="box ink" style="left:640px; top:260px; width:384px; height:236px"><h3>SPI</h3><p class="small">Move o dinheiro entre as Contas PI dos bancos no BCB</p><p class="small" style="color:#ED8346">4 · Bruta, em tempo real, final</p></div>
+<div class="box" style="left:0; top:170px; width:400px; height:220px"><p class="label">PSP do pagador</p><h3>Banco A</h3><p class="small">Lança o DÉBITO no seu próprio razão</p></div>
+<div class="box" style="left:1264px; top:170px; width:400px; height:220px"><p class="label">PSP do recebedor</p><h3>Banco B</h3><p class="small">Lança o CRÉDITO, mesmo EndToEndId</p></div>
+<div class="box" style="left:0; top:456px; width:400px; height:120px; padding:16px 24px"><h3>Pagador</h3><p class="small">Cliente do Banco A</p></div>
+<div class="box" style="left:1264px; top:456px; width:400px; height:120px; padding:16px 24px"><h3>Recebedor</h3><p class="small">Cliente do Banco B</p></div>
+<x-connector class="edge" x1="200" y1="456" x2="200" y2="390"></x-connector>
+<x-connector class="edge" x1="200" y1="170" x2="640" y2="150" route="vh"></x-connector>
+<x-connector class="edge" x1="400" y1="300" x2="640" y2="300"></x-connector>
+<x-connector class="edge" x1="1024" y1="300" x2="1264" y2="300"></x-connector>
+<x-connector class="edge-back" x1="1264" y1="360" x2="1024" y2="360"></x-connector>
+<x-connector class="edge-back" x1="640" y1="360" x2="400" y2="360"></x-connector>
+<x-connector class="edge" x1="1464" y1="390" x2="1464" y2="456"></x-connector>
+<p class="tag" style="left:216px; top:406px; width:340px">Paga para uma chave Pix</p>
+<p class="tag" style="left:216px; top:104px; width:360px">1 · Consulta da chave</p>
+<p class="tag" style="left:420px; top:256px; width:200px">2 · pacs.008</p>
+<p class="tag" style="left:1044px; top:256px; width:200px">3 · pacs.008</p>
+<p class="tag muted" style="left:1036px; top:368px; width:224px">pacs.002 aceite</p>
+<p class="tag muted" style="left:416px; top:368px; width:210px">5 · confirmado</p>
+<p class="tag" style="left:1262px; top:406px; width:186px; text-align:right">6 · creditado</p>
+</div>
+<aside>Percorra da esquerda para a direita. 1: o banco do pagador, o PSP (prestador de serviços de pagamento), pergunta ao DICT, o diretório de chaves Pix do BCB, a qual banco e conta a chave pertence. 2: ele debita o pagador e envia ao SPI uma pacs.008 ISO 20022 com o EndToEndId. 3: o SPI repassa a mensagem, e o banco recebedor confere a conta e responde com uma pacs.002. 4: o SPI move o dinheiro da Conta PI do banco pagador para a Conta PI do banco recebedor no BCB: liquidação bruta, em tempo real e final. 5: o SPI confirma para os dois bancos. 6: o banco recebedor credita o cliente em segundos.
+
+Dois pontos para fixar: o SPI nunca toca a conta de um cliente (a Conta PI é uma por instituição, abastecida com recursos do próprio banco), e os dois lançamentos carregam o mesmo EndToEndId. É por esse ID que a demo faz o join.
+
+A demo simplifica: o simulador pula os passos 1 a 5 e grava os dois lançamentos direto no Postgres dos dois bancos. Os bancos falam com o SPI pelo ICOM, uma interface HTTPS sobre a RSFN; eles buscam as mensagens recebidas por long polling.
+
+Não verificado: este fluxo vem de conhecimento geral dos manuais do BCB, não dos manuais em si. Confira o Manual de Fluxos do SPI e o Manual das Interfaces de Comunicação antes de apresentá-lo como fato.</aside>
+</section>
