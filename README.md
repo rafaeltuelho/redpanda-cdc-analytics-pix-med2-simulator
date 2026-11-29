@@ -232,7 +232,7 @@ The engine authenticates to Redpanda SQL with `rpk cloud auth token`. Set `RPSQL
 
 ## Tear down after the demo
 
-Delete the cluster with rpk first. Because the iceberg step sets `iceberg_delete=false`, the demo's Iceberg tables stay in AWS Glue. Their files also stay in S3, unless the bucket was deleted along with the cluster. Then run:
+One command deletes the BYOC cluster and everything the demo left behind, with no Cloud UI. It acts on the cluster the rpk profile selects (`rpk cloud cluster select`), and refuses if `.env` points at a different cluster. See what it would delete first:
 
 ```bash
 make byoc-teardown-plan
@@ -242,9 +242,16 @@ make byoc-teardown-plan
 make byoc-teardown
 ```
 
-It asks you to type the Glue database name, then deletes:
-- the Glue tables for `<TOPIC_PREFIX>pix_ledger` and `<TOPIC_PREFIX>med_events`, including their `~dlq` tables;
-- each table's files in S3. Only files under `iceberg_rest_catalog_base_location` are deleted; the script skips any table stored somewhere else;
-- the Glue database (`ICEBERG_NAMESPACE`), once it's empty. The shared default database `redpanda` is never deleted.
+It asks you to type the cluster name, then runs these steps in order (the order the Redpanda docs give for deleting a BYOC cluster):
 
-It reads `.env` and uses your AWS credentials (for example `AWS_PROFILE`), so it works after the cluster is gone. Run it only after the topics are gone: while a topic exists, Redpanda creates its table again. Use `ARGS=--yes` to skip the prompt.
+| Step | What it deletes | How |
+|---|---|---|
+| cluster | The cluster. It waits until only the agent is left (`STATE_DELETING_AGENT`), so the topics are gone and Redpanda can't recreate Iceberg tables | Control Plane API `DELETE /v1/clusters/{id}` |
+| glue | The Glue tables for `<TOPIC_PREFIX>pix_ledger` and `<TOPIC_PREFIX>med_events`, including their `~dlq` tables, and their files in S3. The iceberg step sets `iceberg_delete=false`, so Redpanda leaves these behind. Only files under the Iceberg base location in this cluster's own bucket are deleted. The Glue database (the Iceberg namespace) goes once it's empty; the shared default `redpanda` never does | AWS API (your AWS credentials) |
+| agent | The Redpanda agent and VPC in your AWS account | `rpk cloud byoc aws destroy` |
+| network | The cluster's network, unless another cluster uses it | Control Plane API |
+| resource group | Only if it is the demo's own (`CLUSTER_RESOURCE_GROUP`, default `med2-demo`) and nothing else is in it | Control Plane API |
+
+Deleting the cluster and destroying the agent take a while; the script waits and prints each state change. If a step fails, fix the cause and run `make byoc-teardown` again: it picks up where it stopped. `ARGS=--yes` skips the prompt. `ARGS=--keep-cluster` runs the glue step only, for a cluster you deleted some other way.
+
+The glue and agent steps use your AWS credentials (for example `AWS_PROFILE`). When it's done, stop the local stack with `make down`. `.env` still holds the deleted cluster's endpoints and password until `make byoc-create` replaces them.

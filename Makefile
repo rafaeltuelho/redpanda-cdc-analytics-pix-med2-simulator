@@ -97,8 +97,8 @@ byoc-create-plan: ## what byoc-create would create, changes nothing
 byoc-create:   ## create the BYOC cluster (30-60 min, starts billing), then run every byoc-setup step
 	uv run scripts/byoc_setup.py --create $(ARGS)
 
-byoc-teardown-plan: ## after deleting the cluster: list the Glue tables and S3 files teardown would delete
+byoc-teardown-plan: ## what byoc-teardown would delete, changes nothing
 	uv run scripts/byoc_setup.py --teardown --dry-run $(ARGS)
 
-byoc-teardown: ## after deleting the cluster: delete the demo's Glue tables and their S3 files
+byoc-teardown: ## delete the BYOC cluster, its Glue tables + S3 files, agent, network and demo resource group (ARGS=--keep-cluster: Glue/S3 only)
 	uv run scripts/byoc_setup.py --teardown $(ARGS)

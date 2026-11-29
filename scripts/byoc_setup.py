@@ -22,10 +22,16 @@ Steps, in order (each one is safe to re-run):
 
 The password and the cluster endpoints are written back to .env.
 
-Teardown (--teardown), after you delete the cluster: Redpanda leaves the Iceberg
-tables behind (iceberg_delete=false), so this deletes the demo's tables in AWS Glue
-and their files in S3, then the Glue database if it is empty. It uses only your AWS
-credentials and .env, not the cluster.
+Teardown (--teardown) deletes the cluster the rpk profile selects, then what it leaves
+behind, without the Cloud UI:
+  1. the cluster (Control Plane API), waiting until only its agent is left;
+  2. the demo's Iceberg tables in AWS Glue and their files in S3 (iceberg_delete=false,
+     so Redpanda leaves them), then the Glue database if it is empty;
+  3. the agent and VPC in your AWS account (`rpk cloud byoc aws destroy`);
+  4. the cluster's network, unless another cluster uses it;
+  5. the resource group, only if it is CLUSTER_RESOURCE_GROUP (default med2-demo) and empty.
+It asks for the cluster name first, and picks up where it stopped if run again.
+--keep-cluster runs step 2 only.
 
   uv run scripts/byoc_setup.py --teardown --dry-run   # what would be deleted
   uv run scripts/byoc_setup.py --teardown             # asks for confirmation first
@@ -456,7 +462,11 @@ def ensure_iceberg(info: dict, env: dict[str, str], skip_checks: bool, dry: bool
         problems.append(f"AWS_GLUE_REGION is {region} but the cluster is in {info['region']}; "
                         "the Glue Data Catalog must be in the cluster's account and region")
     if not base.startswith(f"s3://{bucket}/"):
-        warn(f"base location {base} is not in the cluster's bucket s3://{bucket}/")
+        # Usually a leftover from an earlier cluster in .env: Iceberg would then write to
+        # another cluster's bucket (or one that's gone) and no Glue table would ever appear.
+        problems.append(f"Iceberg base location {base} is not in this cluster's bucket s3://{bucket}/ "
+                        "(a leftover in .env from another cluster?); remove iceberg_rest_catalog_base_location "
+                        "from .env to use the default")
     if info["created_at"] and info["created_at"] < "2026-03-01":
         warn("cluster created before March 2026: grant it Glue access first with "
              f"`rpk cloud byoc aws apply --redpanda-id={cluster_id}`")
@@ -691,114 +701,319 @@ def ensure_sql_tables(rpsql_url: str, token: str, topics: dict[str, dict], dry: 
 
 
 # --------------------------------------------------------------------------- teardown
+#
+# Order, from https://docs.redpanda.com/cloud-data-platform/manage/api/cloud-byoc-controlplane-api/#delete-a-cluster
+#   1. DELETE /v1/clusters/{id}; wait for STATE_DELETING_AGENT (the brokers are gone).
+#   2. Glue tables and their S3 files (iceberg_delete=false, so Redpanda leaves them).
+#   3. rpk cloud byoc aws destroy: the agent and the VPC in your AWS account.
+#   4. Wait for the delete operation; DELETE /v1/networks/{id}.
+#   5. DELETE /v1/resource-groups/{id}, only for the demo's own, empty resource group.
 
-def teardown(args, env: dict[str, str]) -> None:
-    """Delete the demo's Iceberg tables in AWS Glue and their files in S3.
 
-    Run it after deleting the cluster (or at least the topics): while a topic exists,
-    Redpanda would create its table again. Works from .env alone, so the cluster can be gone.
-    Only deletes files under the Iceberg base location, never the rest of the bucket."""
-    import boto3
-    from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
+def list_all(token: str, path: str, key: str) -> list[dict]:
+    items, page = [], ""
+    while True:
+        sep = "&" if "?" in path else "?"
+        res = http("GET", f"{CONTROL_PLANE}{path}{sep}page_size=100" + (f"&page_token={page}" if page else ""), token)
+        items += res.get(key, [])
+        page = res.get("next_page_token", "")
+        if not page:
+            return items
 
-    step("glue")
-    prefix = env.get("TOPIC_PREFIX", "")
-    namespace = env.get("ICEBERG_NAMESPACE") or "redpanda"
-    region = env.get("AWS_GLUE_REGION") or die("AWS_GLUE_REGION is not set in .env")
-    base = env.get("iceberg_rest_catalog_base_location", "").rstrip("/")
-    if not base:
-        cluster_id = re.search(r"^\s*cluster_id:\s*(\S+)", rpk("profile", "print"), re.M)
-        if not cluster_id:
-            die("set iceberg_rest_catalog_base_location in .env (no cluster_id in the rpk profile)")
-        base = f"s3://redpanda-cloud-storage-{cluster_id.group(1)}/iceberg"
-    m = re.match(r"^s3://([^/]+)/(.+)$", base)
-    if not m:
-        die(f"iceberg_rest_catalog_base_location must look like s3://<bucket>/<path>, not '{base}'")
-    bucket = m.group(1)
 
-    # Each topic's table, plus the dead-letter table for records Iceberg couldn't take.
-    names = [f"{prefix}{t}" for t in TOPICS]
-    names += [f"{n}~dlq" for n in names]
-
+def get_cluster(token: str, cluster_id: str) -> dict | None:
+    """The cluster, or None once it's deleted (the API answers 404, or 403 for a deleted ID)."""
     try:
-        account = boto3.client("sts", region_name=region).get_caller_identity()["Account"]
-    except (NoCredentialsError, BotoCoreError, ClientError) as e:
-        die(f"no usable AWS credentials ({e}). Set AWS_PROFILE or run: aws sso login")
-    glue = boto3.client("glue", region_name=region)
-    s3 = boto3.client("s3", region_name=region)
-    ok(f"AWS account {account}, Glue database {namespace} in {region}, files under {base}/")
+        return http("GET", f"{CONTROL_PLANE}/v1/clusters/{cluster_id}", token)["cluster"]
+    except ApiError as e:
+        if e.status in (403, 404) and not any(c["id"] == cluster_id for c in list_all(token, "/v1/clusters", "clusters")):
+            return None
+        raise
 
-    def s3_keys(location: str) -> list[str]:
+
+def find_demo_cluster(env: dict[str, str]) -> dict:
+    """The cluster the rpk profile selects, with its network and resource group."""
+    printed = rpk("profile", "print")
+
+    def field(name: str) -> str:
+        m = re.search(rf"^\s*{name}:\s*(.*)$", printed, re.M)
+        return m.group(1).strip().strip('"') if m else ""
+
+    cluster_id, name = field("cluster_id"), field("cluster_name")
+    if field("from_cloud") != "true" or not cluster_id:
+        die("the rpk profile doesn't select a Redpanda Cloud cluster; select the demo's with "
+            "`rpk cloud cluster select`, or run with --keep-cluster to clean up Glue and S3 only")
+    token = rpk("cloud", "auth", "token")
+    exp = jwt_expiry(token)
+    if exp is not None and exp < time.time() + 60:
+        die("the Redpanda Cloud token from rpk has expired. Run: rpk cloud login")
+
+    c = get_cluster(token, cluster_id)
+    if c:
+        if c.get("type") != "TYPE_BYOC":
+            die(f"{c.get('name')} is a {c.get('type')} cluster, not BYOC; not deleting it")
+        # Same guard as setup: never delete a cluster that .env doesn't point at.
+        seed = ",".join((c.get("kafka_api") or {}).get("seed_brokers") or [])
+        if env.get("RP_BROKERS") and seed and host_of(env["RP_BROKERS"]) != host_of(seed):
+            die(f".env RP_BROKERS ({env['RP_BROKERS']}) is not the seed broker of {c.get('name')} "
+                f"({seed}), the cluster rpk selects. Select the demo's cluster first.")
+        name = c.get("name") or name
+
+    nets = list_all(token, "/v1/networks", "networks")
+    if c:
+        net = next((n for n in nets if n["id"] == c.get("network_id")), None)
+    else:
+        # The cluster is gone (an earlier run stopped part way): --create names the network
+        # after the cluster.
+        net = next((n for n in nets if n.get("name") == name and n.get("cluster_type") == "TYPE_BYOC"), None)
+    rg_id = (c or {}).get("resource_group_id") or (net or {}).get("resource_group_id")
+    rg = None
+    if rg_id:
+        rg = next((g for g in list_all(token, "/v1/resource-groups", "resource_groups") if g["id"] == rg_id), None)
+    others = [o["name"] for o in list_all(token, "/v1/clusters", "clusters")
+              if net and o.get("network_id") == net["id"] and o["id"] != cluster_id]
+    return {"token": token, "id": cluster_id, "name": name, "cluster": c, "network": net,
+            "network_shared_with": others, "resource_group": rg}
+
+
+class GlueCleanup:
+    """The demo's Iceberg tables in AWS Glue and their files in S3.
+
+    Only deletes files under the Iceberg base location, never the rest of the bucket (which also
+    holds the cluster's tiered storage), and never Glue databases other than the demo's."""
+
+    def __init__(self, env: dict[str, str], cluster_id: str, cluster: dict | None = None):
+        import boto3
+        from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
+        self.ClientError, self.BotoCoreError = ClientError, BotoCoreError
+
+        # While the cluster exists, its Iceberg config says what Redpanda actually used;
+        # otherwise fall back to .env and the setup's defaults.
+        props = cluster_props(cluster) if cluster else {}
+        get = lambda k: os.environ.get(k) or env.get(k) or ""  # noqa: E731
+        ns = props.get("iceberg_default_catalog_namespace")
+        self.namespace = (ns[0] if isinstance(ns, list) and ns else "") or get("ICEBERG_NAMESPACE") or "redpanda"
+        self.region = (props.get("iceberg_rest_catalog_aws_region") or get("AWS_GLUE_REGION")
+                       or (cluster or {}).get("region") or get("CLUSTER_REGION") or "us-east-2")
+        base = (props.get("iceberg_rest_catalog_base_location") or get("iceberg_rest_catalog_base_location")).rstrip("/")
+        if not base:
+            if not cluster_id:
+                die("set iceberg_rest_catalog_base_location in .env (no cluster_id in the rpk profile)")
+            base = f"s3://redpanda-cloud-storage-{cluster_id}/iceberg"
+        m = re.match(r"^s3://([^/]+)/(.+)$", base)
+        if not m:
+            die(f"iceberg_rest_catalog_base_location must look like s3://<bucket>/<path>, not '{base}'")
+        self.base, self.bucket = base, m.group(1)
+        # Only ever delete files in this cluster's own bucket.
+        self.files_ok = not cluster_id or self.bucket == f"redpanda-cloud-storage-{cluster_id}"
+        if not self.files_ok:
+            warn(f"the Iceberg base location {base} is not in this cluster's bucket "
+                 f"(redpanda-cloud-storage-{cluster_id}); deleting Glue tables only, no S3 files")
+        prefix = env.get("TOPIC_PREFIX", "")
+        # Each topic's table, plus the dead-letter table for records Iceberg couldn't take.
+        names = [f"{prefix}{t}" for t in TOPICS]
+        self.names = names + [f"{n}~dlq" for n in names]
+        try:
+            self.account = boto3.client("sts", region_name=self.region).get_caller_identity()["Account"]
+        except (NoCredentialsError, BotoCoreError, ClientError) as e:
+            die(f"no usable AWS credentials ({e}). Set AWS_PROFILE or run: aws sso login")
+        self.glue = boto3.client("glue", region_name=self.region)
+        self.s3 = boto3.client("s3", region_name=self.region)
+        self.drop_db = self.namespace != "redpanda"   # 'redpanda' is the shared default; never delete it
+
+    def _keys(self, location: str) -> list[str]:
         keys = []
-        pages = s3.get_paginator("list_objects_v2").paginate(
-            Bucket=bucket, Prefix=location.removeprefix(f"s3://{bucket}/") + "/")
+        pages = self.s3.get_paginator("list_objects_v2").paginate(
+            Bucket=self.bucket, Prefix=location.removeprefix(f"s3://{self.bucket}/") + "/")
         try:
             for page in pages:
                 keys += [o["Key"] for o in page.get("Contents", [])]
-        except ClientError as e:
+        except self.ClientError as e:
             if e.response["Error"]["Code"] != "NoSuchBucket":
                 raise
-            warn(f"bucket {bucket} is gone (deleted with the cluster); no files to delete")
         return keys
 
-    try:
+    def tables(self) -> list[tuple[str, str, list[str]]]:
         found = []
-        for name in names:
-            try:
-                table = glue.get_table(DatabaseName=namespace, Name=name)["Table"]
-            except glue.exceptions.EntityNotFoundException:
-                continue
-            location = ((table.get("StorageDescriptor") or {}).get("Location") or "").rstrip("/")
-            if location.startswith(base + "/"):
-                found.append((name, location, s3_keys(location)))
-            else:
-                warn(f"{namespace}.{name} is at '{location}', outside {base}/; "
-                     "deleting the Glue table only, not its files")
-                found.append((name, location, []))
-        if not found:
-            ok(f"no demo tables in Glue database {namespace}")
-        for name, location, keys in found:
-            plan(f"delete Glue table {namespace}.{name} and {len(keys)} files under {location}/")
-        drop_db = namespace != "redpanda"  # 'redpanda' is the shared default; never delete it
-        if drop_db:
-            plan(f"then delete Glue database {namespace} if it is empty")
-        if args.dry_run:
-            print("\nDry run: nothing deleted.")
-            return
-        if not found and not drop_db:
-            return
-        if not args.yes:
-            try:
-                answer = input(f"\nType the Glue database name ({namespace}) to delete these: ")
-            except EOFError:
-                answer = ""
-            if answer.strip() != namespace:
-                die("cancelled; nothing was deleted (use --yes to skip this prompt)")
-
-        for name, location, keys in found:
-            glue.delete_table(DatabaseName=namespace, Name=name)
-            for i in range(0, len(keys), 1000):
-                res = s3.delete_objects(Bucket=bucket, Delete={
-                    "Objects": [{"Key": k} for k in keys[i:i + 1000]], "Quiet": True})
-                if res.get("Errors"):
-                    die(f"S3 refused to delete {len(res['Errors'])} files under {location}/: "
-                        f"{res['Errors'][0]}")
-            ok(f"deleted Glue table {namespace}.{name} and {len(keys)} files")
-
-        if drop_db:
-            try:
-                left = glue.get_tables(DatabaseName=namespace, MaxResults=1).get("TableList", [])
-            except glue.exceptions.EntityNotFoundException:
-                ok(f"no Glue database {namespace}")
-            else:
-                if left:
-                    warn(f"Glue database {namespace} still has other tables; keeping it")
+        try:
+            for name in self.names:
+                try:
+                    table = self.glue.get_table(DatabaseName=self.namespace, Name=name)["Table"]
+                except self.glue.exceptions.EntityNotFoundException:
+                    continue
+                location = ((table.get("StorageDescriptor") or {}).get("Location") or "").rstrip("/")
+                if location.startswith(self.base + "/") and self.files_ok:
+                    found.append((name, location, self._keys(location)))
+                elif not self.files_ok:
+                    found.append((name, location, []))
                 else:
-                    glue.delete_database(Name=namespace)
-                    ok(f"deleted Glue database {namespace}")
-    except (BotoCoreError, ClientError) as e:
-        die(f"AWS call failed: {e}")
-    print("\nTeardown done.")
+                    warn(f"{self.namespace}.{name} is at '{location}', outside {self.base}/; "
+                         "deleting the Glue table only, not its files")
+                    found.append((name, location, []))
+        except (self.BotoCoreError, self.ClientError) as e:
+            die(f"AWS call failed: {e}")
+        return found
+
+    def plan(self) -> None:
+        ok(f"AWS account {self.account}, Glue database {self.namespace} in {self.region}, files under {self.base}/")
+        found = self.tables()
+        if not found:
+            plan(f"no demo tables in Glue database {self.namespace} yet")
+        for name, location, keys in found:
+            plan(f"delete Glue table {self.namespace}.{name} and its {len(keys)} files under {location}/")
+        if self.drop_db:
+            plan(f"then delete Glue database {self.namespace} if it is empty")
+
+    def delete(self) -> None:
+        step("glue")
+        try:
+            for name, location, keys in self.tables():
+                self.glue.delete_table(DatabaseName=self.namespace, Name=name)
+                for i in range(0, len(keys), 1000):
+                    res = self.s3.delete_objects(Bucket=self.bucket, Delete={
+                        "Objects": [{"Key": k} for k in keys[i:i + 1000]], "Quiet": True})
+                    if res.get("Errors"):
+                        die(f"S3 refused to delete {len(res['Errors'])} files under {location}/: {res['Errors'][0]}")
+                ok(f"deleted Glue table {self.namespace}.{name} and {len(keys)} files")
+            if self.drop_db:
+                try:
+                    left = self.glue.get_tables(DatabaseName=self.namespace, MaxResults=1).get("TableList", [])
+                except self.glue.exceptions.EntityNotFoundException:
+                    ok(f"no Glue database {self.namespace}")
+                    return
+                if left:
+                    warn(f"Glue database {self.namespace} still has other tables; keeping it")
+                else:
+                    self.glue.delete_database(Name=self.namespace)
+                    ok(f"deleted Glue database {self.namespace}")
+        except (self.BotoCoreError, self.ClientError) as e:
+            die(f"AWS call failed: {e}")
+
+
+def demo_resource_group(env: dict[str, str]) -> str:
+    return os.environ.get("CLUSTER_RESOURCE_GROUP") or env.get("CLUSTER_RESOURCE_GROUP") or "med2-demo"
+
+
+def teardown(args, env: dict[str, str]) -> None:
+    """After the demo: delete the BYOC cluster and everything the demo left in AWS."""
+    target = None if args.keep_cluster else find_demo_cluster(env)
+    cluster_id = target["id"] if target else (re.search(r"^\s*cluster_id:\s*(\S+)", rpk("profile", "print"), re.M) or [None, ""])[1]
+    glue = GlueCleanup(env, cluster_id, target["cluster"] if target else None)
+
+    step("plan")
+    if target:
+        c, net, rg = target["cluster"], target["network"], target["resource_group"]
+        if c:
+            ok(f"cluster {target['name']} ({target['id']}): {c.get('state')}, {c.get('region')}, "
+               f"resource group {rg['name'] if rg else '?'}")
+            plan(f"delete cluster {target['name']} (Control Plane API); billing for it stops")
+        else:
+            ok(f"cluster {target['name']} ({target['id']}) is already deleted")
+        glue.plan()
+        if c:
+            plan(f"rpk cloud byoc aws destroy --redpanda-id={target['id']}   "
+                 "(the agent and VPC in your AWS account; uses your AWS credentials)")
+        if net and target["network_shared_with"]:
+            warn(f"network {net['name']} is also used by {', '.join(target['network_shared_with'])}; keeping it")
+        elif net:
+            plan(f"delete network {net['name']} ({net['id']}, {net.get('cidr_block')})")
+        if rg and rg["name"] == demo_resource_group(env):
+            plan(f"delete resource group {rg['name']} if nothing else is in it")
+        elif rg:
+            ok(f"keeping resource group {rg['name']}: not the demo's own ({demo_resource_group(env)})")
+    else:
+        glue.plan()
+
+    if args.dry_run:
+        print("\nDry run: nothing deleted.")
+        return
+    confirm_word = target["name"] if target and target["cluster"] else glue.namespace
+    if not args.yes:
+        what = f"the cluster name ({confirm_word})" if target and target["cluster"] else f"the Glue database name ({confirm_word})"
+        try:
+            answer = input(f"\nThis can't be undone. Type {what} to continue: ")
+        except EOFError:
+            answer = ""
+        if answer.strip() != confirm_word:
+            die("cancelled; nothing was deleted (use --yes to skip this prompt)")
+
+    if not target:
+        glue.delete()
+        print("\nTeardown done.")
+        return
+
+    token, cid = target["token"], target["id"]
+    try:
+        op = None
+        c = target["cluster"]
+        if c:
+            step("cluster")
+            if c.get("state") in ("STATE_DELETING", "STATE_DELETING_AGENT"):
+                ok(f"cluster {target['name']} is already being deleted ({c.get('state')})")
+            else:
+                op = http("DELETE", f"{CONTROL_PLANE}/v1/clusters/{cid}", token).get("operation")
+                ok(f"deleting cluster {target['name']}")
+            c = wait_cluster_state(token, cid, "STATE_DELETING_AGENT")
+
+        glue.delete()
+
+        if c:
+            step("agent")
+            print(f"   ...   rpk cloud byoc aws destroy --redpanda-id={cid} (uses your AWS credentials)")
+            res = subprocess.run(["rpk", "cloud", "byoc", "aws", "destroy", f"--redpanda-id={cid}"], timeout=60 * 60)
+            if res.returncode != 0:
+                die("rpk cloud byoc aws destroy failed. Fix it (AWS credentials?), then run the teardown "
+                    "again: it picks up where it stopped")
+            ok("Redpanda agent and VPC destroyed")
+            if op:
+                wait_operation(token, op, f"deleting cluster {target['name']}", timeout_s=60 * 60)
+            wait_cluster_state(token, cid, None)
+            ok(f"cluster {target['name']} deleted")
+
+        net = target["network"]
+        if net and not target["network_shared_with"]:
+            step("network")
+            try:
+                nop = http("DELETE", f"{CONTROL_PLANE}/v1/networks/{net['id']}", token).get("operation")
+                if nop:
+                    wait_operation(token, nop, f"deleting network {net['name']}", timeout_s=30 * 60)
+                ok(f"deleted network {net['name']}")
+            except ApiError as e:
+                if e.status != 404:
+                    raise
+                ok(f"network {net['name']} is already deleted")
+
+        rg = target["resource_group"]
+        if rg and rg["name"] == demo_resource_group(env):
+            step("resource group")
+            in_use = ([x["name"] for x in list_all(token, "/v1/clusters", "clusters") if x.get("resource_group_id") == rg["id"]]
+                      + [x["name"] for x in list_all(token, "/v1/networks", "networks") if x.get("resource_group_id") == rg["id"]])
+            if in_use:
+                warn(f"resource group {rg['name']} still holds {', '.join(in_use)}; keeping it")
+            else:
+                http("DELETE", f"{CONTROL_PLANE}/v1/resource-groups/{rg['id']}", token)
+                ok(f"deleted resource group {rg['name']}")
+    except ApiError as e:
+        die(str(e))
+
+    print("\nTeardown done. .env still holds the deleted cluster's endpoints and password; "
+          "`make byoc-create` replaces them. Stop the local stack with: make down")
+
+
+def wait_cluster_state(token: str, cluster_id: str, state: str | None, timeout_s: int = 60 * 60) -> dict | None:
+    """Poll the cluster until it reaches `state`, or until it's gone when `state` is None."""
+    deadline, last = time.time() + timeout_s, ""
+    while True:
+        c = get_cluster(token, cluster_id)
+        now = c.get("state") if c else "deleted"
+        if c is None or now == state:
+            return c
+        if now != last:
+            print(f"   ...   cluster: {now}")
+            last = now
+        if time.time() > deadline:
+            die(f"cluster still {now} after {timeout_s // 60} min")
+        time.sleep(20)
 
 
 # --------------------------------------------------------------------------- main
@@ -816,7 +1031,9 @@ def main() -> None:
                     help="continue when Iceberg/Glue/Redpanda SQL/topic-name checks fail")
     ap.add_argument("--dry-run", action="store_true", help="preflight and print the plan only")
     ap.add_argument("--teardown", action="store_true",
-                    help="after deleting the cluster: delete the demo's Glue tables and S3 files")
+                    help="delete the BYOC cluster, its Glue tables and S3 files, network and resource group")
+    ap.add_argument("--keep-cluster", action="store_true",
+                    help="with --teardown: only delete the Glue tables and their S3 files")
     ap.add_argument("--yes", action="store_true", help="with --teardown: don't ask to confirm")
     ap.add_argument("--create", action="store_true",
                     help="create the BYOC cluster first (30-60 min, billable), then run the steps")
