@@ -14,7 +14,7 @@ Steps, in order (each one is safe to re-run):
   iceberg    enable Iceberg with AWS Glue as the REST catalog (rpk cluster config set).
   rpsql      enable Redpanda SQL if it is off. After the iceberg step, so Redpanda Cloud
              links default_redpanda_catalog to the Glue catalog right away.
-  user       create RP_SASL_USER with a random SCRAM password (Data Plane API).
+  user       create RP_SASL_USER (default med2-connect) with a random SCRAM password (Data Plane API).
   acls       let that user produce to the demo topics and read their schemas.
   schemas    register the Avro value schemas (<topic>-value) in Schema Registry.
   topics     create pix_ledger and med_events with Iceberg on (Data Plane API).
@@ -39,7 +39,9 @@ It asks for the cluster name first, and picks up where it stopped if run again.
   uv run scripts/byoc_setup.py --create --dry-run    # what --create would do
   uv run scripts/byoc_setup.py --create              # new cluster, then every step
 
-Tunables (environment or .env; the shell wins):
+Tunables, set in .env only. Shell exports of .env keys that differ from .env are unset
+at startup (with a warning naming them), so an old terminal can't point a new cluster
+at an earlier cluster's settings:
   RETENTION_MS     default 3600000 (1 h): older rows can only come from Iceberg
   ICEBERG_LAG_MS   default 60000 (1 min): newer rows can only come from the topic
   AWS_GLUE_REGION  default: the cluster's region (Glue must be in the same region)
@@ -65,6 +67,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import ssl
 import subprocess
 import sys
@@ -79,6 +82,7 @@ import psycopg
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTROL_PLANE = "https://api.redpanda.com"
+DEFAULT_SASL_USER = "med2-connect"  # when .env has no RP_SASL_USER
 STEPS = ["iceberg", "rpsql", "user", "acls", "schemas", "topics", "sql"]
 
 # Topic base name -> Avro schema file and Iceberg partition spec.
@@ -177,6 +181,71 @@ def read_env(path: Path) -> dict[str, str]:
     return env
 
 
+def drop_shell_exports(env: dict[str, str]) -> None:
+    """Unset, for this script and the rpk commands it runs, every shell export of a key that
+    .env or .env.example knows about and whose value differs from .env. .env is the only
+    source for those keys: an export left in an old terminal from an earlier cluster (say,
+    its Iceberg base location) would otherwise point this cluster at the wrong place. The
+    script can't unset them in the calling shell; the warning says how. Prints names only."""
+    keys = set(env)
+    example = ROOT / ".env.example"
+    if example.exists():
+        keys |= set(re.findall(r"(?m)^\s*#?\s*([A-Za-z_][A-Za-z0-9_]*)=", example.read_text()))
+    stale = sorted(k for k in keys if k in os.environ and os.environ[k] != env.get(k))
+    for k in stale:
+        del os.environ[k]
+    if stale:
+        warn(f"ignoring shell exports that differ from .env: {' '.join(stale)}. "
+             f"To clear them in your shell, run: unset {' '.join(stale)}")
+
+
+class EnvMismatch(Exception):
+    """.env names a different cluster from the one rpk selects."""
+
+
+def offer_fresh_env(env_path: Path, example: Path, dry: bool, why: str, kept: str) -> bool:
+    """Offer to replace .env with a fresh copy of .env.example, so nothing from an earlier
+    cluster (its endpoints, password, Iceberg base location, Glue region) carries over.
+    Lists the keys that would be lost, by name only, and keeps a backup. A dry run only
+    warns. The default, and the answer without a terminal, keeps .env; `kept` says what
+    happens then. Returns True if .env was replaced."""
+    if not example.exists():
+        return False
+    current, fresh = read_env(env_path), read_env(example)
+    lost = sorted(k for k, v in current.items() if v and fresh.get(k) != v)
+    if not lost:
+        return False
+    step("env")
+    warn(why)
+    warn(f"{env_path.name} has settings from earlier runs: {' '.join(lost)}")
+    if dry:
+        plan(f"without --dry-run, offer to replace {env_path.name} with a fresh copy of "
+             f"{example.name} (keeping a backup)")
+        return False
+    if not sys.stdin.isatty():
+        ok(f"not a terminal, so keeping {env_path.name}; {kept}")
+        return False
+    try:
+        answer = input(f"   Replace {env_path.name} with a fresh copy of {example.name} "
+                       "(a backup is kept)? [y/N] ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() not in ("y", "yes"):
+        ok(f"keeping {env_path.name}; {kept}")
+        return False
+    backup = env_path.with_name(f"{env_path.name}.bak-{time.strftime('%Y%m%d-%H%M%S')}")
+    shutil.copy2(env_path, backup)
+    shutil.copyfile(example, env_path)
+    ok(f"replaced {env_path.name} with {example.name}; the old one is in {backup.name}")
+    return True
+
+
+def load_env(env_path: Path) -> dict[str, str]:
+    env = read_env(env_path)
+    drop_shell_exports(env)
+    return env
+
+
 def write_env(path: Path, updates: dict[str, str]) -> None:
     """Set keys in .env in place: replace KEY=..., else uncomment '# KEY=...', else append."""
     lines = path.read_text().splitlines() if path.exists() else []
@@ -244,6 +313,7 @@ def preflight(env: dict[str, str], skip_checks: bool) -> dict:
     info = {
         "token": token,
         "cluster_id": cluster_id,
+        "name": cluster.get("name") or cluster_id,
         "region": cluster.get("region", ""),
         "created_at": cluster.get("created_at", ""),
         "dataplane": cluster["dataplane_api"]["url"].rstrip("/"),
@@ -255,11 +325,11 @@ def preflight(env: dict[str, str], skip_checks: bool) -> dict:
     # .env must describe the same cluster, so we never write a password for cluster A
     # into a .env that the pipelines use for cluster B.
     if env.get("RP_BROKERS") and host_of(env["RP_BROKERS"]) != host_of(info["brokers"]):
-        die(f".env RP_BROKERS ({env['RP_BROKERS']}) is not this cluster's "
-            f"seed broker ({info['brokers']}). Fix .env or select the other rpk profile.")
+        raise EnvMismatch(f".env RP_BROKERS ({env['RP_BROKERS']}) is not the seed broker of "
+                          f"{info['name']}, the cluster rpk selects ({info['brokers']}).")
     if env.get("SR_URL") and host_of(env["SR_URL"]) != host_of(info["schema_registry"]):
-        die(f".env SR_URL ({env['SR_URL']}) is not this cluster's "
-            f"Schema Registry ({info['schema_registry']}).")
+        raise EnvMismatch(f".env SR_URL ({env['SR_URL']}) is not the Schema Registry of "
+                          f"{info['name']}, the cluster rpk selects ({info['schema_registry']}).")
     ok(f"Data Plane API {info['dataplane']}")
 
     props = cluster_props(cluster)
@@ -328,7 +398,7 @@ def create_cluster(env: dict[str, str], dry: bool) -> None:
     which is the order in which Redpanda Cloud links the SQL catalog to Glue at once.
     """
     step("create")
-    get = lambda k, d: os.environ.get(k) or env.get(k) or d  # noqa: E731
+    get = lambda k, d: env.get(k) or d  # noqa: E731
     name = get("CLUSTER_NAME", "med2-demo")
     group = get("CLUSTER_RESOURCE_GROUP", "med2-demo")
     region = get("CLUSTER_REGION", "us-east-2")
@@ -421,7 +491,7 @@ def ensure_rpsql(info: dict, env: dict[str, str], dry: bool) -> None:
     if info["rpsql"].get("enabled") and info["rpsql"].get("url"):
         ok(f"Redpanda SQL at {info['rpsql']['url']}")
         return
-    replicas = int(os.environ.get("RPSQL_REPLICAS") or env.get("RPSQL_REPLICAS") or 1)
+    replicas = int(env.get("RPSQL_REPLICAS") or 1)
     if dry:
         plan(f"enable Redpanda SQL with {replicas} node(s): PATCH /v1/clusters/{info['cluster_id']} rpsql.enabled")
         return
@@ -451,18 +521,17 @@ def ensure_iceberg(info: dict, env: dict[str, str], skip_checks: bool, dry: bool
     Returns True when changes are still pending (dry run), so later steps know."""
     step("iceberg")
     props, cluster_id = info["props"], info["cluster_id"]
-    region = os.environ.get("AWS_GLUE_REGION") or env.get("AWS_GLUE_REGION") or info["region"]
+    region = env.get("AWS_GLUE_REGION") or info["region"]
     bucket = f"redpanda-cloud-storage-{cluster_id}"
-    base = (os.environ.get("iceberg_rest_catalog_base_location")
-            or env.get("iceberg_rest_catalog_base_location") or f"s3://{bucket}/iceberg")
-    namespace = os.environ.get("ICEBERG_NAMESPACE") or env.get("ICEBERG_NAMESPACE")
+    base = (env.get("iceberg_rest_catalog_base_location") or f"s3://{bucket}/iceberg")
+    namespace = env.get("ICEBERG_NAMESPACE")
 
     problems = []
     if region != info["region"]:
         problems.append(f"AWS_GLUE_REGION is {region} but the cluster is in {info['region']}; "
                         "the Glue Data Catalog must be in the cluster's account and region")
     if not base.startswith(f"s3://{bucket}/"):
-        # Usually a leftover from an earlier cluster in .env: Iceberg would then write to
+        # Usually a leftover in .env from an earlier cluster: Iceberg would then write to
         # another cluster's bucket (or one that's gone) and no Glue table would ever appear.
         problems.append(f"Iceberg base location {base} is not in this cluster's bucket s3://{bucket}/ "
                         "(a leftover in .env from another cluster?); remove iceberg_rest_catalog_base_location "
@@ -527,7 +596,7 @@ def set_cluster_config(info: dict, args: list[str], expect: dict[str, str]) -> N
 def ensure_user(dp: str, token: str, env: dict[str, str], rotate: bool, dry: bool) -> str | None:
     """Returns the new password, or None if the existing one in .env is kept."""
     step("user")
-    name = env.get("RP_SASL_USER") or die("RP_SASL_USER is not set in .env")
+    name = env["RP_SASL_USER"]  # main() defaults it
     mech_env = env.get("RP_SASL_MECHANISM", "SCRAM-SHA-256")
     mechanism = SASL_MECHANISMS.get(mech_env) or die(
         f"RP_SASL_MECHANISM must be one of {', '.join(SASL_MECHANISMS)}, not '{mech_env}'")
@@ -790,7 +859,7 @@ class GlueCleanup:
         # While the cluster exists, its Iceberg config says what Redpanda actually used;
         # otherwise fall back to .env and the setup's defaults.
         props = cluster_props(cluster) if cluster else {}
-        get = lambda k: os.environ.get(k) or env.get(k) or ""  # noqa: E731
+        get = lambda k: env.get(k) or ""  # noqa: E731
         ns = props.get("iceberg_default_catalog_namespace")
         self.namespace = (ns[0] if isinstance(ns, list) and ns else "") or get("ICEBERG_NAMESPACE") or "redpanda"
         self.region = (props.get("iceberg_rest_catalog_aws_region") or get("AWS_GLUE_REGION")
@@ -891,7 +960,7 @@ class GlueCleanup:
 
 
 def demo_resource_group(env: dict[str, str]) -> str:
-    return os.environ.get("CLUSTER_RESOURCE_GROUP") or env.get("CLUSTER_RESOURCE_GROUP") or "med2-demo"
+    return env.get("CLUSTER_RESOURCE_GROUP") or "med2-demo"
 
 
 def teardown(args, env: dict[str, str]) -> None:
@@ -1045,16 +1114,23 @@ def main() -> None:
         die(f"unknown step(s): {', '.join(bad)}")
 
     env_path = Path(args.env_file)
+    example = ROOT / ".env.example"
     if not env_path.exists():
-        die(f"{env_path} not found. Copy .env.example to .env and set RP_SASL_USER and TOPIC_PREFIX.")
-    env = read_env(env_path)
+        if not (args.create and example.exists()):
+            die(f"{env_path} not found. Copy .env.example to .env.")
+        if not args.dry_run:
+            shutil.copyfile(example, env_path)
+            ok(f"created {env_path.name} from {example.name}")
+    elif args.create:
+        offer_fresh_env(env_path, example, args.dry_run,
+                        why="--create makes a new cluster, so settings in .env may belong to an earlier one",
+                        kept="the cluster endpoints and password in it will be replaced")
+    env = load_env(env_path)
     if args.teardown:
         teardown(args, env)
         return
-    # The two tunables may come from the shell or .env; the shell wins.
-    retention_ms = os.environ.get("RETENTION_MS") or env.get("RETENTION_MS") or "3600000"
-    lag_ms = os.environ.get("ICEBERG_LAG_MS") or env.get("ICEBERG_LAG_MS") or "60000"
-
+    # Settled before anything else, so a long --create never ends on a missing name.
+    env["RP_SASL_USER"] = env.get("RP_SASL_USER") or DEFAULT_SASL_USER
     if args.create:
         create_cluster(env, args.dry_run)
         # The endpoints and password in .env belong to the old cluster, if any.
@@ -1065,21 +1141,40 @@ def main() -> None:
                   "see their plan with --dry-run (without --create) once it exists.")
             return
 
-    info = preflight(env, args.skip_checks)
+    try:
+        info = preflight(env, args.skip_checks)
+    except EnvMismatch as e:
+        # Either .env is from an earlier cluster, or rpk selects the wrong one. Only the
+        # first is fixed by a fresh .env, so the default stops and says how to check.
+        fix = "Select the demo's cluster with `rpk cloud cluster select`, or fix .env."
+        if not offer_fresh_env(env_path, example, args.dry_run,
+                               why=f"{e} Either .env is from an earlier cluster, or rpk selects "
+                                   "the wrong one (check with `rpk cloud cluster select`).",
+                               kept="stopping"):
+            die(f"{e} {fix}")
+        env = load_env(env_path)
+        env["RP_SASL_USER"] = env.get("RP_SASL_USER") or DEFAULT_SASL_USER
+        info = preflight(env, args.skip_checks)
     dp, token = info["dataplane"], info["token"]
+    retention_ms = env.get("RETENTION_MS") or "3600000"
+    lag_ms = env.get("ICEBERG_LAG_MS") or "60000"
     prefix = env.get("TOPIC_PREFIX", "")
     topics = {f"{prefix}{name}": spec for name, spec in TOPICS.items()}
-    user = env.get("RP_SASL_USER", "")
+    user = env["RP_SASL_USER"]
 
     # Endpoints first, so .env is right even if a later step fails.
     env_updates = {
         "RP_BROKERS": info["brokers"],
         "RP_TLS": "true",
         "RP_SASL_MECHANISM": env.get("RP_SASL_MECHANISM") or "SCRAM-SHA-256",
+        "RP_SASL_USER": user,
         "SR_URL": info["schema_registry"],
         "SR_BASIC_AUTH": "true",
         "SR_USER": user,
     }
+    if not args.dry_run:
+        write_env(env_path, env_updates)
+        ok(f"updated {env_path.name}: {', '.join(sorted(env_updates))}")
     try:
         iceberg_pending = False
         if "iceberg" in steps:

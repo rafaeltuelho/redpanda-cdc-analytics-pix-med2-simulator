@@ -105,6 +105,15 @@ make byoc-create
 
 This creates the resource group, network and cluster through the Control Plane API, runs `rpk cloud byoc aws apply` to provision the Redpanda agent in your AWS account, waits until the cluster is ready (30 to 60 minutes; billing starts), selects it in rpk, and then runs every setup step below. It turns on Redpanda SQL only after Iceberg, so Redpanda Cloud links the SQL catalog to Glue right away. If it stops partway, run it again: it reuses what exists.
 
+With no `.env`, `make byoc-create` copies [.env.example](.env.example). If `.env` has settings from earlier runs, it lists their names and offers to replace it with a fresh copy, keeping the old one as `.env.bak-<timestamp>` (gitignored). The default, `N`, keeps it: the old cluster's endpoints and password are replaced anyway, while other leftovers such as `iceberg_rest_catalog_base_location` or `AWS_GLUE_REGION` stay, and the iceberg step stops if they don't fit the new cluster. Without a terminal it keeps `.env`.
+
+`make byoc-setup` makes the same offer when `.env` names a different cluster from the one rpk selects. That can also mean rpk selects the wrong cluster, so the default, `N`, stops and asks you to check with `rpk cloud cluster select`. Both plan targets (`make byoc-create-plan` and `make byoc-plan`) print the same warnings and change nothing.
+
+| Target | Plans |
+|---|---|
+| `make byoc-create-plan` | Whether a cluster named `CLUSTER_NAME` exists, and the resource group, network and cluster it would create. It stops there; the setup steps need a cluster |
+| `make byoc-plan` | The preflight checks against the cluster rpk selects, then each setup step below |
+
 **Existing cluster:**
 
 1. Select the cluster in rpk and log in:
@@ -117,7 +126,7 @@ This creates the resource group, network and cluster through the Control Plane A
    rpk cloud cluster select
    ```
 
-2. In `.env`, set `RP_SASL_USER` and `TOPIC_PREFIX` (no dots; see [.env.example](.env.example)).
+2. Optionally, in `.env`, set `TOPIC_PREFIX` (no dots) and `RP_SASL_USER` (default `med2-connect`); see [.env.example](.env.example).
 3. Check the cluster and see the plan. This changes nothing:
 
    ```bash
@@ -137,7 +146,7 @@ This creates the resource group, network and cluster through the Control Plane A
 | preflight | rpk is logged in, the current profile is a BYOC cluster, and `.env` points at the same cluster | Control Plane API |
 | iceberg | Enables Iceberg with AWS Glue as the REST catalog (SigV4 with the cluster's IAM role), following [Query Iceberg Topics using AWS Glue](https://docs.redpanda.com/cloud-data-platform/manage/iceberg/iceberg-topics-aws-glue/). Tables go under `s3://redpanda-cloud-storage-<cluster_id>/iceberg`; `AWS_GLUE_REGION` defaults to the cluster's region | `rpk cluster config set` |
 | rpsql | Enables Redpanda SQL (`RPSQL_REPLICAS` nodes) if it is off, after Iceberg, and writes `RPSQL_URL` to `.env` | Control Plane API |
-| user | Creates `RP_SASL_USER` with a random SCRAM password and writes it to `.env` | Data Plane API `/v1/users` |
+| user | Creates `RP_SASL_USER` (default `med2-connect`) with a random SCRAM password and writes both to `.env` | Data Plane API `/v1/users` |
 | acls | Write/read on the two topics, read on their schema subjects, idempotent write on the cluster | Data Plane API `/v1/acls` |
 | schemas | Registers the Avro schemas as `<topic>-value` | Schema Registry |
 | topics | `pix_ledger` and `med_events`: 3 partitions, 3 replicas, 1 h retention, `redpanda.iceberg.mode=value_schema_id_prefix`, 60 s Iceberg lag, Iceberg partitioned by day | Data Plane API `/v1/topics` |
@@ -163,10 +172,11 @@ make data
 
 When `.env` sets `RP_BROKERS`, `make up` starts only Postgres and the three pipelines, and the local Redpanda and Console (compose profile `local`) stay off. `make topics`, `make peek-ledger` and `make peek-med` then read the BYOC topics, using the SASL user from `.env`. The reset matters: the old replication slots have already sent the existing rows to the local Redpanda, so new slots are needed to copy everything again.
 
-`make up` checks three things first ([scripts/preflight-up.sh](scripts/preflight-up.sh)), and stops with what to fix:
+`make up` checks four things first ([scripts/preflight-up.sh](scripts/preflight-up.sh)), and stops with what to fix:
 - No connection setting is exported in your shell with a value that differs from `.env`. Compose prefers shell variables over `.env`, so a stale export would point the pipelines at the wrong cluster.
-- On BYOC, `.env` has the SASL user and password, the Schema Registry URL and `TOPIC_PREFIX`.
-- The banks' Postgres was last streamed to the same cluster that `.env` names now. If it wasn't, run `make reset` first. `make up` records the target in `.stack-target` (gitignored), and `make reset` deletes it.
+- On BYOC, `.env` has the SASL password and mechanism and the Schema Registry URL. The SASL user defaults to `med2-connect` and `TOPIC_PREFIX` to empty.
+- No orphan volumes: if the stack's volumes (`med2_pgdata`, `med2_rpdata`) exist but none of its containers do, as after `make down` or a stack from an earlier session, it lists them with their creation dates and where their bank data was streamed, then asks whether to delete them. The default, `N`, keeps them. Deleting them gives new containers empty databases, so run `make data` after `make up`. Without a terminal it keeps them and says so.
+- The banks' Postgres was last streamed to the same cluster that `.env` names now. If it wasn't, run `make reset` first (or delete the orphan volumes at the prompt). `make up` records the target in `.stack-target` (gitignored), and `make reset` deletes it.
 
 `SKIP_PREFLIGHT=1 make up` skips the checks.
 

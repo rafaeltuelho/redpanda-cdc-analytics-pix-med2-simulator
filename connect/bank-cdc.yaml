@@ -128,7 +128,7 @@ pipeline:
           raw_json: true
         basic_auth:
           enabled: ${SR_BASIC_AUTH:false}
-          username: ${SR_USER:}
+          username: ${SR_USER:med2-connect}
           password: ${SR_PASSWORD:}
 
 output:
@@ -142,7 +142,7 @@ output:
         enabled: ${RP_TLS:false}
       sasl:
         - mechanism: ${RP_SASL_MECHANISM:none}
-          username: ${RP_SASL_USER:}
+          username: ${RP_SASL_USER:med2-connect}
           password: ${RP_SASL_PASSWORD:}
 
 logger:

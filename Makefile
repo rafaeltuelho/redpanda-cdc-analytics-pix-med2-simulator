@@ -12,7 +12,7 @@ ifeq ($(BYOC),1)
 # rpk takes the BYOC connection from RPK_* variables, read from .env when the recipe runs,
 # so the password never appears on a command line.
 RPK = set -a && . ./.env && set +a && RPK_BROKERS="$$RP_BROKERS" RPK_TLS_ENABLED=true \
-      RPK_SASL_MECHANISM="$$RP_SASL_MECHANISM" RPK_USER="$$RP_SASL_USER" RPK_PASS="$$RP_SASL_PASSWORD" \
+      RPK_SASL_MECHANISM="$$RP_SASL_MECHANISM" RPK_USER="$${RP_SASL_USER:-med2-connect}" RPK_PASS="$$RP_SASL_PASSWORD" \
       RPK_REGISTRY_HOSTS="$${SR_URL\#https://}" RPK_REGISTRY_TLS_ENABLED=true rpk
 else
 COMPOSE += --profile local

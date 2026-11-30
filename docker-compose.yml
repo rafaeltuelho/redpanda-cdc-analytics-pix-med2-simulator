@@ -20,11 +20,11 @@ x-connect-env: &connect-env
   RP_BROKERS: ${RP_BROKERS:-redpanda:9092}
   RP_TLS: ${RP_TLS:-false}
   RP_SASL_MECHANISM: ${RP_SASL_MECHANISM:-none}
-  RP_SASL_USER: ${RP_SASL_USER:-}
+  RP_SASL_USER: ${RP_SASL_USER:-med2-connect}
   RP_SASL_PASSWORD: ${RP_SASL_PASSWORD:-}
   SR_URL: ${SR_URL:-http://redpanda:8081}
   SR_BASIC_AUTH: ${SR_BASIC_AUTH:-false}
-  SR_USER: ${SR_USER:-}
+  SR_USER: ${SR_USER:-${RP_SASL_USER:-med2-connect}}
   SR_PASSWORD: ${SR_PASSWORD:-}
   TOPIC_PREFIX: ${TOPIC_PREFIX:-}
   SLOT_PREFIX: ${SLOT_PREFIX:-med_dev}
