@@ -89,10 +89,12 @@ make pg BANK=vento
 
 ## 1. The raw material
 
+The queries in this walkthrough use the table names for an empty `TOPIC_PREFIX`, the default. If you set one in `.env`, add it to each name, as in `default_redpanda_catalog=>dev_pix_ledger`.
+
 In `make sql`, look at one ledger row and its columns:
 
 ```sql
-SELECT * FROM default_redpanda_catalog=>dev_pix_ledger LIMIT 1;
+SELECT * FROM default_redpanda_catalog=>pix_ledger LIMIT 1;
 ```
 
 Things to notice:
@@ -106,16 +108,16 @@ Now the history the prioritization step will use later. These rows are 90 days o
 ```sql
 -- M3: a 9-day-old account receiving from many strangers
 SELECT COUNT(*) AS inbound, COUNT(DISTINCT counterparty_acct) AS senders, MIN(occurred_at) AS first_seen
-FROM default_redpanda_catalog=>dev_pix_ledger
+FROM default_redpanda_catalog=>pix_ledger
 WHERE account_id = 'VEN-003391' AND direction = 'CREDIT';
 
 -- M2: marked as a fraudster in an earlier recovery
 SELECT recovery_id, ni_id, status, updated_at
-FROM default_redpanda_catalog=>dev_med_events
+FROM default_redpanda_catalog=>med_events
 WHERE source_table = 'infraction_reports' AND account_id = 'CER-001982';
 
 -- The shop: a long-lived business account with steady sales
-SELECT COUNT(*) AS sales_90d FROM default_redpanda_catalog=>dev_pix_ledger
+SELECT COUNT(*) AS sales_90d FROM default_redpanda_catalog=>pix_ledger
 WHERE account_id = 'CER-000088' AND direction = 'CREDIT';
 ```
 
@@ -131,7 +133,7 @@ What happens:
 - Lines starting with `stage:` reset the mules to their starting balances (M1 R$200, the others R$0). This undoes the money earlier runs moved, so the numbers are always the same.
 - Then six transfers: victim → M1 R$5,000 (the root transaction), M1 → M2, M3 and the shop, M2 → M4, and M4's cash-out.
 
-Terminal C shows one `cdc insert ledger_entries -> dev_pix_ledger` line per leg, with the account, direction, amount and counterparty. Set `CDC_LOG=false` in `.env` and run `make up` to turn these lines off. In `make pg BANK=vento`, see both legs of the M1 → M3 book transfer (same bank, same end-to-end ID):
+Terminal C shows one `cdc insert ledger_entries -> pix_ledger` line per leg, with the account, direction, amount and counterparty. Set `CDC_LOG=false` in `.env` and run `make up` to turn these lines off. In `make pg BANK=vento`, see both legs of the M1 → M3 book transfer (same bank, same end-to-end ID):
 
 ```sql
 SELECT end_to_end_id, account_id, direction, amount_cents, occurred_at
@@ -143,7 +145,7 @@ The same transfers are already in Redpanda SQL (`make sql`):
 
 ```sql
 SELECT occurred_at, direction, amount_cents, counterparty_acct, entry_type
-FROM default_redpanda_catalog=>dev_pix_ledger
+FROM default_redpanda_catalog=>pix_ledger
 WHERE account_id = 'VEN-000417' ORDER BY occurred_at DESC LIMIT 6;
 ```
 
@@ -167,7 +169,7 @@ The report is a row in **Aurora's** Postgres (the victim's bank, the payer PSP).
 
 ```sql
 SELECT recovery_id, status, contested_cents, root_e2e_id, updated_at
-FROM default_redpanda_catalog=>dev_med_events
+FROM default_redpanda_catalog=>med_events
 WHERE source_table = 'funds_recoveries' ORDER BY updated_at DESC LIMIT 3;
 ```
 
@@ -250,59 +252,13 @@ It's a `LEFT JOIN`. A debit whose credit leg hasn't reached the topic yet comes 
 
 R$50 of scam money stays at M1, with M1's own R$200. If M1 had sent R$6,000 in one transfer, only R$5,000 of it would be tainted.
 
-Redpanda SQL has no `WITH RECURSIVE`, so the engine can't ask for the whole trail in one statement. It runs one query per hop, which also makes each ring a visible step on stage. You can confirm that yourself:
+Redpanda SQL has no `WITH RECURSIVE`, so the engine runs one query per hop, which also makes each ring a visible step on stage. For what one recursive statement would look like, and what it would still miss, see [Why the trace runs one query per hop](recursive-trace.md).
 
-```sql
-WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3) SELECT i FROM n;
-```
-
-### What one recursive statement would look like
-
-With `WITH RECURSIVE`, as in PostgreSQL, the whole trail could be one statement. This doesn't run on Redpanda SQL 1.5.3. It's here to show the shape:
-
-```sql
-WITH RECURSIVE trail AS (
-  -- Anchor: the root transaction
-  SELECT 0 AS hop, d.end_to_end_id, d.account_id AS from_acct,
-         c.ispb AS to_ispb, c.account_id AS to_acct,
-         d.amount_cents, d.entry_type, c.occurred_at AS arrived_at
-  FROM default_redpanda_catalog=>dev_pix_ledger d
-  JOIN default_redpanda_catalog=>dev_pix_ledger c
-    ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
-  WHERE d.direction = 'DEBIT' AND d.end_to_end_id = 'E1111…'           -- root E2E ID
-  UNION ALL
-  -- Recursive step: one hop further from every account reached so far
-  SELECT t.hop + 1, d.end_to_end_id, d.account_id,
-         c.ispb, c.account_id,
-         d.amount_cents, d.entry_type, c.occurred_at
-  FROM trail t
-  JOIN default_redpanda_catalog=>dev_pix_ledger d
-    ON d.ispb = t.to_ispb AND d.account_id = t.to_acct AND d.direction = 'DEBIT'
-   AND d.occurred_at >= t.arrived_at
-   AND d.occurred_at <  t.arrived_at + INTERVAL '6 hours'              -- HopWindow
-   AND d.amount_cents >= 5000                                          -- MinTransactionAmount
-   AND d.entry_type IN ('PIX', 'CASH_OUT')
-  LEFT JOIN default_redpanda_catalog=>dev_pix_ledger c
-    ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
-  WHERE t.hop < 5                                                      -- MaxHops
-    AND t.to_acct IS NOT NULL                                          -- a cash-out or in-flight edge ends its branch
-)
-SELECT * FROM trail ORDER BY hop, arrived_at;
-```
-
-It finds the same edges in one round trip, but some things are still missing:
-- **No FIFO.** Every qualifying debit counts as fully tainted, even after the account's taint has run out. FIFO needs a running total over each account's debits, and PostgreSQL doesn't allow aggregates in the recursive part.
-- **No `MaxTransactions`.** The statement can't stop after a total number of transfers.
-- **No cycle protection.** If money loops back to an account already in the trail, the trail visits it again. PostgreSQL 14+ has a `CYCLE` clause for this.
-- **No steps to show.** It's one opaque statement, while hop by hop shows each ring as it grows.
-
-So even if a later Redpanda SQL release adds recursion, the demo would keep the hop-by-hop trace (see `AGENTS.md`), and the recursive version would be a contrast slide.
-
-### Showcase: two or three queries before the UI
+### Showcase: Redpanda SQL before the UI
 
 To show Redpanda SQL on stage before the UI, run these in `make sql` after `make scam`. Replace the end-to-end ID with the `root transaction:` line `make scam` printed.
 
-> **Not yet run on the cluster.** The engine's own statements are tested, but these hand-written versions aren't, in particular the `WITH root AS` join with an `INTERVAL`. Test them before going on stage. If one fails, paste the engine's statement from `/api/queries` instead (see "Trace it yourself in SQL" above).
+> **Partly tested.** Query 2 ran on the cluster on 30 Nov 2026 and returned the same rows as the engine's hop 1 statement. The others haven't been run yet, in particular the chained `WITH` of queries 3 and 4. Test them before going on stage. If one fails, paste the engine's statement from `/api/queries` instead (see "Trace it yourself in SQL" below).
 
 **1. The root transaction, its two legs joined across two banks:**
 
@@ -310,8 +266,8 @@ To show Redpanda SQL on stage before the UI, run these in `make sql` after `make
 SELECT d.institution AS payer_bank, d.account_id AS payer,
        c.institution AS receiver_bank, c.account_id AS receiver,
        d.amount_cents, c.occurred_at AS credited_at
-FROM default_redpanda_catalog=>dev_pix_ledger d
-JOIN default_redpanda_catalog=>dev_pix_ledger c
+FROM default_redpanda_catalog=>pix_ledger d
+JOIN default_redpanda_catalog=>pix_ledger c
   ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
 WHERE d.direction = 'DEBIT' AND d.end_to_end_id = 'E1111…';
 ```
@@ -323,31 +279,111 @@ What to say: two banks' ledgers, streamed by CDC into one topic, joined on the P
 ```sql
 WITH root AS (
   SELECT c.ispb, c.account_id, c.occurred_at AS arrived
-  FROM default_redpanda_catalog=>dev_pix_ledger d
-  JOIN default_redpanda_catalog=>dev_pix_ledger c
+  FROM default_redpanda_catalog=>pix_ledger d
+  JOIN default_redpanda_catalog=>pix_ledger c
     ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
   WHERE d.direction = 'DEBIT' AND d.end_to_end_id = 'E1111…'
 )
 SELECT d.account_id AS from_acct, c.institution AS to_bank, c.account_id AS to_acct,
        d.amount_cents, d.occurred_at - r.arrived AS after_arrival
 FROM root r
-JOIN default_redpanda_catalog=>dev_pix_ledger d
+JOIN default_redpanda_catalog=>pix_ledger d
   ON d.ispb = r.ispb AND d.account_id = r.account_id AND d.direction = 'DEBIT'
  AND d.occurred_at >= r.arrived AND d.occurred_at < r.arrived + INTERVAL '6 hours'
  AND d.amount_cents >= 5000 AND d.entry_type IN ('PIX', 'CASH_OUT')
-LEFT JOIN default_redpanda_catalog=>dev_pix_ledger c
+LEFT JOIN default_redpanda_catalog=>pix_ledger c
   ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
 ORDER BY d.occurred_at;
 ```
 
 Expect three rows: M2, M3 and the shop, seconds after the money arrived. What to say: this is one ring of the graph, and the engine runs one of these per hop.
 
-**3. The history behind the scores, live and Iceberg in one query:**
+**3. Hop 2: where the money went from M2, M3 and the shop.** Hop 1's receivers become a second `WITH`, `hop1`, each with the time its money arrived. Each account's window starts at its own arrival time:
+
+```sql
+WITH root AS (
+  SELECT c.ispb, c.account_id, c.occurred_at AS arrived
+  FROM default_redpanda_catalog=>pix_ledger d
+  JOIN default_redpanda_catalog=>pix_ledger c
+    ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
+  WHERE d.direction = 'DEBIT' AND d.end_to_end_id = 'E1111…'
+),
+hop1 AS (
+  SELECT c.ispb, c.account_id, c.occurred_at AS arrived
+  FROM root f
+  JOIN default_redpanda_catalog=>pix_ledger d
+    ON d.ispb = f.ispb AND d.account_id = f.account_id AND d.direction = 'DEBIT'
+   AND d.occurred_at >= f.arrived AND d.occurred_at < f.arrived + INTERVAL '6 hours'
+   AND d.amount_cents >= 5000 AND d.entry_type IN ('PIX', 'CASH_OUT')
+  JOIN default_redpanda_catalog=>pix_ledger c
+    ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
+)
+SELECT d.account_id AS from_acct, c.institution AS to_bank, c.account_id AS to_acct,
+       d.amount_cents, d.occurred_at - f.arrived AS after_arrival
+FROM hop1 f
+JOIN default_redpanda_catalog=>pix_ledger d
+  ON d.ispb = f.ispb AND d.account_id = f.account_id AND d.direction = 'DEBIT'
+ AND d.occurred_at >= f.arrived AND d.occurred_at < f.arrived + INTERVAL '6 hours'
+ AND d.amount_cents >= 5000 AND d.entry_type IN ('PIX', 'CASH_OUT')
+LEFT JOIN default_redpanda_catalog=>pix_ledger c
+  ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
+ORDER BY d.occurred_at;
+```
+
+Expect one row: M2 → M4 (`AUR-120577`) R$2,500. M3 and the shop send nothing, so the money is still there. The `JOIN` inside `hop1` drops edges with no credit leg, because a cash-out ends its branch.
+
+**4. Hop 3: where the money went from M4.** One more `WITH`, `hop2`, built from `hop1`:
+
+```sql
+WITH root AS (
+  SELECT c.ispb, c.account_id, c.occurred_at AS arrived
+  FROM default_redpanda_catalog=>pix_ledger d
+  JOIN default_redpanda_catalog=>pix_ledger c
+    ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
+  WHERE d.direction = 'DEBIT' AND d.end_to_end_id = 'E1111…'
+),
+hop1 AS (
+  SELECT c.ispb, c.account_id, c.occurred_at AS arrived
+  FROM root f
+  JOIN default_redpanda_catalog=>pix_ledger d
+    ON d.ispb = f.ispb AND d.account_id = f.account_id AND d.direction = 'DEBIT'
+   AND d.occurred_at >= f.arrived AND d.occurred_at < f.arrived + INTERVAL '6 hours'
+   AND d.amount_cents >= 5000 AND d.entry_type IN ('PIX', 'CASH_OUT')
+  JOIN default_redpanda_catalog=>pix_ledger c
+    ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
+),
+hop2 AS (
+  SELECT c.ispb, c.account_id, c.occurred_at AS arrived
+  FROM hop1 f
+  JOIN default_redpanda_catalog=>pix_ledger d
+    ON d.ispb = f.ispb AND d.account_id = f.account_id AND d.direction = 'DEBIT'
+   AND d.occurred_at >= f.arrived AND d.occurred_at < f.arrived + INTERVAL '6 hours'
+   AND d.amount_cents >= 5000 AND d.entry_type IN ('PIX', 'CASH_OUT')
+  JOIN default_redpanda_catalog=>pix_ledger c
+    ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
+)
+SELECT d.account_id AS from_acct, c.institution AS to_bank, c.account_id AS to_acct,
+       d.amount_cents, d.occurred_at - f.arrived AS after_arrival
+FROM hop2 f
+JOIN default_redpanda_catalog=>pix_ledger d
+  ON d.ispb = f.ispb AND d.account_id = f.account_id AND d.direction = 'DEBIT'
+ AND d.occurred_at >= f.arrived AND d.occurred_at < f.arrived + INTERVAL '6 hours'
+ AND d.amount_cents >= 5000 AND d.entry_type IN ('PIX', 'CASH_OUT')
+LEFT JOIN default_redpanda_catalog=>pix_ledger c
+  ON c.end_to_end_id = d.end_to_end_id AND c.direction = 'CREDIT'
+ORDER BY d.occurred_at;
+```
+
+Expect one row: M4's cash-out of R$1,000, with `to_bank` and `to_acct` empty, because the money left Pix. A hop 4 would return nothing.
+
+What to say: without recursion, each hop's statement carries every hop before it, so it grows by one `WITH` per ring. The engine doesn't do this. It runs each hop's query with the frontier filled in, after applying FIFO (first in, first out) in Python. These hand-written queries skip FIFO: every receiver joins the next frontier, even one that got only untainted money. In this scam every hop 1 transfer is fully tainted, so they find the same edges as the engine. See [Why the trace runs one query per hop](recursive-trace.md) for what one recursive statement would still miss.
+
+**5. The history behind the scores, live and Iceberg in one query:**
 
 ```sql
 SELECT account_id, COUNT(*) AS inbound_90d, COUNT(DISTINCT counterparty_acct) AS senders,
        MIN(occurred_at) AS first_seen
-FROM default_redpanda_catalog=>dev_pix_ledger
+FROM default_redpanda_catalog=>pix_ledger
 WHERE account_id IN ('VEN-000417', 'VEN-003391', 'CER-000088') AND direction = 'CREDIT'
   AND occurred_at >= NOW() - INTERVAL '90 days'
 GROUP BY account_id ORDER BY account_id;
@@ -424,6 +460,8 @@ For each prioritized account, the engine writes an NI into that bank's `infracti
 - **Asked:** the root NI asks for the contested R$5,000. Each NI after it asks for the tainted amount that reached that account, never more than was asked at the account it came from.
 - **Blocked:** M1 is asked for R$5,000 but only R$250 is left, so R$250 is blocked. M4 is asked for R$2,500 but has R$1,500 after the cash-out.
 
+> **Once you block, finish the recovery.** A block holds the money until Devolução and Conclusão release it (step 8). A bank blocks only what is available: the ledger balance minus what other NIs already hold. The next `make scam` resets the mules' ledger balances, but it doesn't release blocks from a recovery you left unfinished. So if you stop here and start a new run, from the CLI or the UI, those old blocks hold all of the new money and the new run recovers about R$0. Run analysis and refund on this recovery first. Before Bloqueio, nothing has been written to the banks, so you can stop at Rastreio or Priorização and start over.
+
 Look at it from Cerrado's side (`make pg BANK=cerrado`):
 
 ```sql
@@ -435,7 +473,7 @@ And as DICT sees it through CDC (`make sql`). There are two events per NI, `RECE
 
 ```sql
 SELECT updated_at, ni_id, account_id, status, blocked_cents
-FROM default_redpanda_catalog=>dev_med_events
+FROM default_redpanda_catalog=>med_events
 WHERE source_table = 'infraction_reports' AND recovery_id = 'REC-2026-11-0000'
 ORDER BY updated_at;
 ```
@@ -474,7 +512,7 @@ See the refunds in `make sql`:
 
 ```sql
 SELECT occurred_at, account_id, direction, amount_cents, counterparty_acct, end_to_end_id
-FROM default_redpanda_catalog=>dev_pix_ledger
+FROM default_redpanda_catalog=>pix_ledger
 WHERE recovery_id = 'REC-2026-11-0000' AND entry_type = 'MED_REFUND'
 ORDER BY occurred_at;
 ```
@@ -486,11 +524,37 @@ The whole case as one timeline, every row of it delivered by CDC:
 
 ```sql
 SELECT updated_at, source_table, status, ni_id, account_id, blocked_cents, recovered_cents
-FROM default_redpanda_catalog=>dev_med_events
+FROM default_redpanda_catalog=>med_events
 WHERE recovery_id = 'REC-2026-11-0000' ORDER BY updated_at;
 ```
 
 Expected result: R$3,750 recovered (75%) against R$250 for MED 1.0 (5%), or R$1,750 (35%) if you rejected M2.
+
+Check that the money reached the victim, from Aurora's side (`make pg BANK=aurora`). These are the refunds' credit legs in the victim's own ledger:
+
+```sql
+SELECT account_id, COUNT(*) AS refunds,
+       'R$' || TRIM(to_char(SUM(amount_cents) / 100.0, '999,999,990.00')) AS refunded
+FROM ledger_entries
+WHERE direction = 'CREDIT' AND account_id = 'AUR-118204'
+  AND entry_type = 'MED_REFUND' AND recovery_id = 'REC-2026-11-0000'
+GROUP BY account_id;
+```
+
+Replace `REC-2026-11-0000` with your recovery ID. Expect 4 refunds totalling `R$3,750.00` (M1, M2, M3 and M4), or 2 totalling `R$1,750.00` (M1 and M3) if you rejected M2. The division by 100 is only for display: the ledger keeps integer centavos.
+
+DICT sees the same total through CDC. The same query on `pix_ledger`, in `make sql`:
+
+```sql
+SELECT account_id, COUNT(*) AS refunds,
+       'R$' || TRIM(to_char(SUM(amount_cents) / 100.0, '999,999,990.00')) AS refunded
+FROM default_redpanda_catalog=>pix_ledger
+WHERE direction = 'CREDIT' AND account_id = 'AUR-118204'
+  AND entry_type = 'MED_REFUND' AND recovery_id = 'REC-2026-11-0000'
+GROUP BY account_id;
+```
+
+Both queries were tested on 30 Nov 2026. Redpanda SQL's `to_char` doesn't support the `FM` modifier, which drops the padding: it prints `FM` as text. That's why both queries use `TRIM` instead.
 
 ## 9. Bumps: what happens when a bank's pipeline stops
 
@@ -558,7 +622,7 @@ make recover ARGS="--reject CER-001982 --sql"
 
 `make recover` takes the newest `OPEN` recovery, so run `make scam` and `make report` first. It runs in its own process, so it doesn't need `make api`.
 
-The web console (`make ui`, milestone 4) runs the same stages from the browser, one story step at a time, including the scam and the report; see the [README](../README.md#milestone-4-the-web-console).
+The web console (`make ui`, milestone 4) runs the same stages from the browser, one story step at a time, including the scam and the report; see the [README](../README.md#milestone-4-the-web-console). It only follows a run it started itself: its first steps play a new scam and open a new recovery, so it never picks up a recovery you started from the CLI. Before switching to the console, finish any CLI recovery you have already blocked (see Bloqueio).
 
 ## Troubleshooting
 
@@ -567,5 +631,6 @@ The web console (`make ui`, milestone 4) runs the same stages from the browser, 
 | `no OPEN recovery in med_events yet` | Run `make report`, or check that Aurora's pipeline is running (`make ps`) |
 | `CDC hasn't delivered ... after 60 s` | A bank's pipeline is stopped. `make up` starts it again; then re-run the stage |
 | Numbers differ from 75% / 5% | Earlier runs moved money. `make scam` resets the mules; run it again rather than reusing an old scam |
+| A new run blocks about R$0 | An earlier recovery was blocked but never refunded, and its NIs still hold the mules' money. `make scam` doesn't release them. Run analysis and refund on that recovery, then start a new scam |
 | `run the trace step first` | The engine keeps cases in memory; restarting `make api` forgets them. Run `trace` again |
 | Redpanda SQL login fails | The rpk token expired: `rpk cloud login` |

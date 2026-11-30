@@ -18,6 +18,7 @@ A Redpanda demo of Pix MED 2.0 (*Mecanismo Especial de Devolução*) funds recov
 | [design/pix-med2-ui-mockup.html](design/pix-med2-ui-mockup.html) | The target UI and the seven story steps, with the exact amounts the demo must reproduce |
 | [README.md](README.md) | How to run each milestone, what was verified, BYOC setup and teardown |
 | [docs/engine-walkthrough.md](docs/engine-walkthrough.md) | Running one recovery stage by stage through the API, with the SQL to inspect each step. Keep it in sync when the engine's API or output changes |
+| [docs/recursive-trace.md](docs/recursive-trace.md) | Why the trace runs one query per hop: the `WITH RECURSIVE` test, and the one-statement trace it would allow, with what that version would still miss |
 | [docs/med2-explained.md](docs/med2-explained.md) | The story scene by scene, in the walkthrough's order, as source for an animation: real-life Pix, taint, the trace hops, the scores and the numbers. Keep its numbers in sync with the design |
 | [ideas/03-br-pix-med2.md](ideas/03-br-pix-med2.md) | The original scenario notes |
 | [ideas/MED_2-0_Circuito_Pix-Dia_1.pdf](ideas/MED_2-0_Circuito_Pix-Dia_1.pdf) | The Banco Central do Brasil (BCB) MED 2.0 deck the rules come from |
@@ -55,7 +56,7 @@ When the code and the design doc disagree, fix one of them in the same change. D
 - **Redpanda SQL is read-only.** Every action (infraction notifications, blocks, decisions, refunds) writes to the banks' Postgres, and CDC brings it back. Never route around that loop; it's the point of the demo.
 - **Balances are derived** from the ledger in SQL, never stored.
 - **Both legs of a transfer share the `end_to_end_id`.** It is the topic key and the join key.
-- **Topic names carry `TOPIC_PREFIX`** (currently `dev_`). SQL tables map to them as `default_redpanda_catalog=><prefix><topic>`. No dots in the prefix: AWS Glue table names can't contain them.
+- **Topic names carry `TOPIC_PREFIX`** (empty by default; `.env.example` shows `dev_`). SQL tables map to them as `default_redpanda_catalog=><prefix><topic>`. The docs' queries use the unprefixed names. No dots in the prefix: AWS Glue table names can't contain them.
 - **Tracing is hop by hop**, one SQL query per hop (§5). Keep it that way even if `WITH RECURSIVE` works, because each query is a visible step on stage.
 - **The scripted scam must keep producing the design's numbers:** R$3,750 recovered (75%) against R$250 for MED 1.0, or R$1,750 when Cerrado's NI is rejected. If a change moves these numbers, update the design doc and the mockup too.
 
