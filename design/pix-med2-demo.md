@@ -302,7 +302,9 @@ Dark operations-console look, presenter-friendly, two tabs. See the mockup (keys
 6. Análise: banks accept (optional reject).
 7. Devolução + Conclusão: sequential refunds land in Aurora's ledger; scoreboard shows 75% vs 5%.
 
-**Stack:** Python FastAPI (simulator, recovery engine, SSE, server-sent events, to the browser; `psycopg` for both Postgres and Redpanda SQL) plus React + Vite + React Flow. One container. The ticker and counters also read from Redpanda SQL, so the whole UI reads through one SQL interface.
+**Stack:** Python FastAPI (simulator, recovery engine, SSE, server-sent events, to the browser; `psycopg` for both Postgres and Redpanda SQL) plus React + Vite ([ui/](../ui/)). The money trail is a hand-drawn SVG (scalable vector graphics) with one swimlane per institution and one column per hop, not React Flow: the fixed swimlane layout from the mockup is simpler to draw directly. One process: the API serves the built UI. The ticker and counters also read from Redpanda SQL, so the whole UI reads through one SQL interface: the ticker polls both topics by Kafka record timestamp, and the victim's balance is derived from `pix_ledger`.
+
+**Live console vs mockup (milestone 4):** every step calls the engine for real, so the console only moves forward; **New run** starts a new scam instead of stepping back. In Análise the presenter marks each NI agree or reject, then sends all decisions at once (the mockup's "Reject instead" re-ran the step). The query inspector labels each statement with the tables it reads (each spans the live topic and Iceberg), not the mockup's per-source row counts, which Redpanda SQL doesn't report (§10.2). Topic retention shows the configured value (1 h), where the mockup said 6 h.
 
 ## 7. Data
 
@@ -336,7 +338,7 @@ Rules that keep the move painless:
 | Milestone 1: Source + CDC (done) | Three databases, simulator, three pipelines into `pix_ledger` and `med_events`; see [README](../README.md) | CDC envelope, slots, enrichment cache |
 | Milestone 2: Iceberg + SQL (done) | Iceberg on with AWS Glue, 90-day backfill, tables mapped, trace queries checked on BYOC ([scripts/byoc_setup.py](../scripts/byoc_setup.py)); results in §10 | Iceberg lag, schema mapping, live + history in one query |
 | Milestone 3: Recovery engine (done) | Trace, prioritize, NI, analysis, refunds as a command (`make recover`) and an HTTP API (application programming interface) ([app/](../app/)) | The recursion bump, allocation and connected-branch rules |
-| Milestone 4: Web UI | The console with the seven steps | |
+| Milestone 4: Web UI (done) | The console with the seven steps, live against BYOC (`make ui`); see the [README](../README.md#milestone-4-the-web-console) | SSE from the engine, CDC ticker through Redpanda SQL |
 | Milestone 5: Bumps on stage | Pipeline stop/restart, in-flight edges, NI rejection | Partial chains and recovery |
 
 ## 10. Open questions to verify early (milestone 2)
@@ -479,6 +481,8 @@ The 7 days is the analysis window; the refund stage follows it.
 | **BFS** | Breadth-first search: expanding the graph one hop at a time. |
 | **FIFO allocation** | First in, first out: taint follows the oldest outgoing debits first. |
 | **SSE** | Server-Sent Events: one-way stream from the backend to the browser. |
+| **SVG** | Scalable Vector Graphics: the browser's vector drawing format; the console draws the money trail and the data-flow diagrams in it. |
+| **Vite / React** | The console's build tool and UI library ([ui/](../ui/)). |
 | **RDS** | Amazon Relational Database Service (managed Postgres). |
 | **Kafka Streams / state store** | Java library for stateful stream processing on Kafka-API topics; the state store holds per-key state (for example per-account counters). |
 

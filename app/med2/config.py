@@ -34,6 +34,7 @@ class Settings:
     rpsql_client_secret: str
     rpsql_token: str
     cdc_timeout_s: float
+    retention_ms: int       # topic retention; older rows are only in Iceberg
 
     @classmethod
     def load(cls) -> Settings:
@@ -56,4 +57,5 @@ class Settings:
             rpsql_client_secret=get("RPSQL_CLIENT_SECRET"),
             rpsql_token=get("RPSQL_TOKEN"),
             cdc_timeout_s=float(get("CDC_TIMEOUT_S", "60")),
+            retention_ms=int(get("RETENTION_MS", "3600000")),
         )

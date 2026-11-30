@@ -53,6 +53,7 @@ class RedpandaSQL:
         self._lock = threading.Lock()
         self.log: list[QueryRecord] = []
         self.stage = ""   # set by the caller; tags each record with the MED stage
+        self.on_record = None   # called with each new QueryRecord (the UI streams them)
 
     # ------------------------------------------------------------------ tables
 
@@ -121,6 +122,8 @@ class RedpandaSQL:
             seq=len(self.log) + 1, title=title, sql=_tidy(text), ms=round(ms, 1), rows=rows,
             at=datetime.now(timezone.utc).isoformat(timespec="milliseconds"), stage=self.stage,
             error=error))
+        if self.on_record:
+            self.on_record(self.log[-1])
 
 
 def _tidy(sql: str) -> str:

@@ -32,7 +32,8 @@ When the code and the design doc disagree, fix one of them in the same change. D
 | `connect/bank-cdc.yaml` | The one CDC pipeline, configured per bank through env vars |
 | `schemas/` | Avro value schemas for `pix_ledger` and `med_events` |
 | `simulator/med2sim.py` | Plays the Pix settlement layer (SPI): seed, 90-day backfill, live traffic, the scripted scam, the victim's report |
-| `app/` | The recovery engine (milestone 3): `med2.trace`, `med2.priority`, `med2.recovery` (DICT side), `med2.psps` (banks' back offices), `med2.api` (FastAPI), `med2.cli` |
+| `app/` | The recovery engine (milestone 3): `med2.trace`, `med2.priority`, `med2.recovery` (DICT side), `med2.psps` (banks' back offices), `med2.api` (FastAPI), `med2.cli`, and `med2.story` (the console's simulator runs, SSE bus and CDC ticker) |
+| `ui/` | The web console (milestone 4): React + Vite + TypeScript, an SVG money trail ([ui/src/graph.ts](ui/src/graph.ts)). `npm run build` writes `ui/dist`, which the API serves |
 | `scripts/byoc_setup.py` | BYOC setup: Iceberg with Glue, SASL user and ACLs, schemas, topics, Redpanda SQL tables. `--create` makes the cluster; `--teardown` deletes it, its Glue tables and S3 files, its network and the demo resource group |
 | `presentation/med2-money-trail.html` | The three.js animation of the whole scam and recovery (nine scenes), in English and pt-BR, dark or light, with presenter notes that pop out or run in a second window. Published as a claude.ai artifact. Keep its numbers in sync with the design |
 | `presentation/deck/`, `presentation/deck-pt-br/` | Source files of the Slides decks (English and pt-BR) that introduce Pix and MED 2.0 and link to the animation. The published decks are claude.ai artifacts; the design system's logo and background live only there |
@@ -40,12 +41,13 @@ When the code and the design doc disagree, fix one of them in the same change. D
 
 ## Running things
 
-- `make up`, `make data`, `make scam`, `make report`, `make recover`, `make api`, `make status`, `make topics`.
+- `make up`, `make data`, `make scam`, `make report`, `make recover`, `make api`, `make ui`, `make ui-dev`, `make status`, `make topics`.
 - To check that the engine still tells the story, run `make scam`, `make report` and `make recover`, and check for 75% / 5%. Then do the same with `ARGS="--reject CER-001982"` and check for 35%.
 - With `RP_BROKERS` set in `.env`, everything targets the BYOC cluster, and the local Redpanda and Console (compose profile `local`) stay off. Without it, everything runs locally.
 - After switching between local and BYOC, or to a new BYOC cluster, run `make reset` before `make up`. The old replication slots have already sent the existing rows elsewhere. `make up` refuses to start when the target changed, or when shell exports disagree with `.env`, and offers to delete orphan volumes left by an earlier stack ([scripts/preflight-up.sh](scripts/preflight-up.sh)).
 - Python runs through `uv` on Python 3.12 (`simulator/` and `app/` are projects; scripts use inline `# /// script` metadata). Don't use the system Python.
 - Podman runs the `docker-compose` commands here.
+- The UI uses npm (`ui/package-lock.json`), with exact versions in `package.json`. Run `npm run build` in `ui/` to type-check and build. To check the console, run `make ui` and play all seven steps in a browser; it must show the same 75% / 5% and 35%.
 
 ## Rules that matter
 

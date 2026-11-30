@@ -19,7 +19,7 @@ COMPOSE += --profile local
 RPK = rpk -X brokers=localhost:19092 -X registry.hosts=localhost:18081
 endif
 
-.PHONY: up down reset ps logs seed backfill data traffic scam report status topics peek-ledger peek-med recover api sql pg byoc-plan byoc-setup byoc-create-plan byoc-create byoc-teardown-plan byoc-teardown
+.PHONY: up down reset ps logs seed backfill data traffic scam report status topics peek-ledger peek-med recover api ui ui-dev sql pg byoc-plan byoc-setup byoc-create-plan byoc-create byoc-teardown-plan byoc-teardown
 
 up:            ## start Postgres and the three CDC pipelines (plus local Redpanda and Console unless BYOC)
 	@scripts/preflight-up.sh
@@ -65,8 +65,17 @@ status:        ## rows per bank and replication-slot lag
 recover:       ## Milestone 3: run every MED 2.0 stage on the newest OPEN recovery (ARGS="--reject CER-001982", ARGS=--sql)
 	cd app && uv run med2 run $(ARGS)
 
-api:           ## Milestone 3: the recovery engine's HTTP API on http://localhost:8000
+api:           ## Milestone 3: the recovery engine's HTTP API on http://localhost:8000 (also serves the console once built)
 	cd app && uv run med2 serve $(ARGS)
+
+ui:            ## Milestone 4: build the web console and serve it with the API on http://localhost:8000
+	@[ -d ui/node_modules ] || (cd ui && npm ci --no-fund --no-audit)
+	cd ui && npm run build
+	cd app && uv run med2 serve $(ARGS)
+
+ui-dev:        ## Milestone 4: console dev server on http://localhost:5173 with hot reload (needs `make api` running)
+	@[ -d ui/node_modules ] || (cd ui && npm ci --no-fund --no-audit)
+	cd ui && npm run dev
 
 sql:           ## psql on Redpanda SQL (BYOC), using the psql inside the Postgres container
 	@$(COMPOSE) exec -e PGPASSWORD="$$(rpk cloud auth token)" postgres psql \

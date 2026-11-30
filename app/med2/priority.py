@@ -70,6 +70,7 @@ def prioritize(sql: RedpandaSQL, recovery_id: str, trace: Trace) -> list[Score]:
         age = (now - n.opened_at).days if n.opened_at else None
         inbound, senders = h.get("inbound_90d", 0), h.get("senders_90d", 0)
         prior = m.get("prior_marks", 0)
+        mark_days = (now - m["last_mark"]).days if prior else None
 
         risk, reasons = 0.1, []
         if age is not None and age < 30:
@@ -82,7 +83,7 @@ def prioritize(sql: RedpandaSQL, recovery_id: str, trace: Trace) -> list[Score]:
             risk += 0.25
             reasons.append("KYC tier 1 (basic)")
         if prior:
-            days = (now - m["last_mark"]).days
+            days = mark_days
             when = "today" if days == 0 else f"{days} day{'s' if days > 1 else ''} ago"
             risk += 0.3
             reasons.append(f"marked as fraudster in {prior} earlier MED case{'s' if prior > 1 else ''}, last {when}")
@@ -102,7 +103,7 @@ def prioritize(sql: RedpandaSQL, recovery_id: str, trace: Trace) -> list[Score]:
             score=round(n.taint_in * risk), prioritized=is_root or risk >= RISK_THRESHOLD,
             reasons=reasons,
             signals={"age_days": age, "kyc_tier": n.kyc_tier, "inbound_90d": inbound,
-                     "senders_90d": senders, "prior_marks": prior}))
+                     "senders_90d": senders, "prior_marks": prior, "last_mark_days": mark_days}))
 
     # The root receiver always goes first; then by score.
     ranked = sorted((s for s in scores if s.prioritized), key=lambda s: (s.key != root_key, -s.score))

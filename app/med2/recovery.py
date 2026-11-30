@@ -38,6 +38,7 @@ class NI:
     blocked: int = 0         # held now (0 once released)
     blocked_at_block: int = 0  # what the PSP blocked at Bloqueio
     status: str = "RECEIVED"
+    decision: str = ""       # AGREED or DISAGREED at Análise; kept after Conclusão closes the NI
     refunded: int = 0
     refund_e2e: str = ""
     connected: bool = True   # every NI on its path from the root was accepted
@@ -211,7 +212,7 @@ class Engine:
             for ni in c.nis.values():
                 agree = ni.account_id not in reject and ni.ni_id not in reject
                 psps.decide(self.s, ni.ispb, ni.ni_id, agree)
-                ni.status = "AGREED" if agree else "DISAGREED"
+                ni.status = ni.decision = "AGREED" if agree else "DISAGREED"
                 if not agree:
                     ni.blocked = 0
             ms = self._confirm(c, {n.ni_id: n.status for n in c.nis.values()}, "Decisions confirmed via CDC")

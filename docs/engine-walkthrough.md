@@ -458,6 +458,8 @@ curl -s -X POST localhost:8000/api/recoveries/$R/analysis -H 'Content-Type: appl
 
 Run one or the other; re-running analysis changes the decisions.
 
+Each NI keeps its decision in `decision` (`AGREED` or `DISAGREED`). Its `status` moves on to `CLOSED` at Conclusão, so read `decision` to see what the bank decided after the refunds.
+
 **Connected-branch rule:** an account can be refunded only if every NI on its path from the root was accepted. M4's money came through M2, so rejecting M2 also cuts off M4. M4's NI was accepted, so M4 is still marked as a fraudster, but its branch can't be refunded. Recovery drops from R$3,750 to R$1,750.
 
 ## 8. Devolução and Conclusão: refunds
@@ -555,6 +557,8 @@ make recover ARGS="--reject CER-001982 --sql"
 ```
 
 `make recover` takes the newest `OPEN` recovery, so run `make scam` and `make report` first. It runs in its own process, so it doesn't need `make api`.
+
+The web console (`make ui`, milestone 4) runs the same stages from the browser, one story step at a time, including the scam and the report; see the [README](../README.md#milestone-4-the-web-console).
 
 ## Troubleshooting
 

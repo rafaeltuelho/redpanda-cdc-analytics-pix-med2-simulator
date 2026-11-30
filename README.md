@@ -13,7 +13,8 @@ A Redpanda demo of MED 2.0 (*Mecanismo Especial de Devolução*, the Pix Special
 | Milestone 1: Source + CDC | Done; runs locally or against BYOC |
 | Milestone 2: Iceberg + Redpanda SQL | Done on BYOC; results in design §10 |
 | Milestone 3: Recovery engine | Done: `make recover` and an HTTP API |
-| Milestone 4: Web UI; Milestone 5: Bumps on stage | Not started |
+| Milestone 4: Web console | Done: `make ui`, verified against BYOC |
+| Milestone 5: Bumps on stage | Not started |
 
 ## Milestone 1: what runs locally
 
@@ -43,6 +44,7 @@ Redpanda Console at http://localhost:8080
 
 - Docker or Podman with Compose
 - [`uv`](https://docs.astral.sh/uv/) (installs Python 3.12 and `psycopg` for the simulator)
+- Node.js 20 or later with npm, for the web console (milestone 4)
 - `rpk` for the topic helpers in the Makefile
 - A Redpanda enterprise license file for `postgres_cdc`. Default path: `~/.redpanda/redpanda.license`; override with `REDPANDA_LICENSE_FILE` (see [.env.example](.env.example)).
 
@@ -239,6 +241,37 @@ Verified on BYOC:
 | `GET /api/queries?since=N` | Every Redpanda SQL statement run so far, with latency and row count |
 
 The engine authenticates to Redpanda SQL with `rpk cloud auth token`. Set `RPSQL_CLIENT_ID` and `RPSQL_CLIENT_SECRET` to use a Cloud service account instead.
+
+## Milestone 4: the web console
+
+[ui/](ui/) is the presenter's console from the [mockup](design/pix-med2-ui-mockup.html): React, Vite and a hand-drawn SVG (scalable vector graphics) money trail, served by the engine's API. Every step calls the API for real, and nothing on screen is scripted:
+
+```bash
+make ui
+```
+
+Then open http://localhost:8000. `make ui` installs the npm packages the first time, builds [ui/dist](ui/), and starts the API, which serves it. Once it's built, `make api` serves it too. For UI work, `make ui-dev` runs Vite with hot reload on http://localhost:5173 and sends `/api` to `make api` (set `MED2_API` to use another address).
+
+Press → or Space for the next step, `F` for the data-flow drawer, `Q` for the SQL inspector and `A` for the Architecture tab.
+
+| Step | What it calls | What you see |
+|---|---|---|
+| 1. A normal day | `POST /api/story/traffic` (the simulator's `traffic`, 2 transfers/s) | The victim's balance and latest entries, from Redpanda SQL; background CDC records in the ticker and the diagrams |
+| 2. The scam | `POST /api/story/scam` (`make scam`, at 10× speed, about 30 s) | Each hop appears as the simulator writes it |
+| 3. Instauração | `POST /api/story/report` (`make report`), which waits until CDC brings the recovery into `med_events` | The case, contested R$5,000, the root edge tainted |
+| 4. Rastreio | `POST .../trace` with the parameters from the SQL drawer | The trail, hop by hop, with one Redpanda SQL query per hop in the inspector. Change a parameter (say `MaxHops` 1) and re-run |
+| 5. Priorização + Bloqueio | `POST .../prioritize`, then `.../block` | History badges and scores (hover a card); NIs in each bank's back office; blocks confirmed via CDC |
+| 6. Análise | `POST .../analysis` with the rejects you picked | Agree or reject each NI, then send; rejecting `CER-001982` disconnects M4's branch |
+| 7. Devolução + Conclusão | `POST .../refund` | Refunds land one at a time; 75% against 5% for MED 1.0 (35% after the reject) |
+
+**New run** forgets the case and starts again at step 1. The data stays, and the next scam resets the mules' balances. Reloading the page picks the story up where it was, as long as the API keeps running. The engine keeps cases in memory, so restarting the API forgets them.
+
+How the live parts work ([app/med2/story.py](app/med2/story.py)):
+- **Event stream:** `GET /api/stream` sends server-sent events (SSE): CDC records, every Redpanda SQL statement the engine runs, the scam's hops, and stats.
+- **CDC ticker:** a thread polls Redpanda SQL about once a second for new records in both topics, by Kafka record timestamp (`(redpanda)."timestamp"`), and drops what it already sent by partition and offset. The ticker, the diagrams' particles and the lane noise in the money trail are those records. A poll takes about 200 to 300 ms.
+- **Iceberg count:** every 15 s, the rows older than the topic retention (`RETENTION_MS`, 1 h), which only Iceberg still holds (design §10.2).
+
+Verified on BYOC (30 Nov 2026), three runs in the browser plus `make recover`: 75% / 5% with every NI accepted, 35% with Cerrado rejecting M2's NI, and a re-trace with `MaxHops` 1 that stops after M1's three transfers.
 
 ## Tear down after the demo
 
