@@ -17,6 +17,7 @@ x-connect: &connect
   restart: unless-stopped
 
 x-connect-env: &connect-env
+  TZ: ${TZ:-UTC}
   RP_BROKERS: ${RP_BROKERS:-redpanda:9092}
   RP_TLS: ${RP_TLS:-false}
   RP_SASL_MECHANISM: ${RP_SASL_MECHANISM:-none}
@@ -34,8 +35,12 @@ x-connect-env: &connect-env
 services:
   postgres:
     image: docker.io/library/postgres:17
-    command: [ "postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=10", "-c", "max_wal_senders=10" ]
+    # timezone is set here as well as through TZ: initdb copies TZ into postgresql.conf only
+    # when the volume is created, so an existing volume would keep its old zone.
+    command: [ "postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=10", "-c", "max_wal_senders=10",
+               "-c", "timezone=${TZ:-UTC}", "-c", "log_timezone=${TZ:-UTC}" ]
     environment:
+      TZ: ${TZ:-UTC}
       POSTGRES_USER: med
       POSTGRES_PASSWORD: med
     ports: [ "15432:5432" ]
@@ -64,6 +69,8 @@ services:
       - --rpc-addr=redpanda:33145
       - --advertise-rpc-addr=redpanda:33145
     ports: [ "19092:19092", "18081:18081", "19644:9644" ]
+    environment:
+      TZ: ${TZ:-UTC}
     volumes: [ "rpdata:/var/lib/redpanda/data" ]
     healthcheck:
       test: [ "CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'" ]
@@ -81,6 +88,7 @@ services:
     entrypoint: [ "/bin/bash", "-c" ]
     environment:
       TOPIC_RETENTION_MS: ${TOPIC_RETENTION_MS:-604800000}
+      TZ: ${TZ:-UTC}
     command:
       - |
         set -euo pipefail
@@ -97,6 +105,7 @@ services:
     profiles: [ local ]
     environment:
       CONFIG_FILEPATH: /etc/console/config.yaml
+      TZ: ${TZ:-UTC}
     volumes: [ "./console/config.yaml:/etc/console/config.yaml:ro" ]
     ports: [ "8080:8080" ]
     depends_on:

@@ -8,6 +8,10 @@ ENV_VAL  = $(shell sed -n 's/^$(1)=//p' .env 2>/dev/null | tail -1)
 BYOC    := $(if $(call ENV_VAL,RP_BROKERS),1,)
 PREFIX  := $(call ENV_VAL,TOPIC_PREFIX)
 
+# Containers show times in .env's TZ, else the shell's, else the laptop's zone, else UTC.
+HOST_TZ := $(shell readlink /etc/localtime 2>/dev/null | sed -n 's|.*/zoneinfo/||p')
+export TZ := $(or $(call ENV_VAL,TZ),$(TZ),$(HOST_TZ),UTC)
+
 ifeq ($(BYOC),1)
 # rpk takes the BYOC connection from RPK_* variables, read from .env when the recipe runs,
 # so the password never appears on a command line.
@@ -53,8 +57,8 @@ data: seed backfill
 traffic:       ## live background Pix traffic (Ctrl+C to stop)
 	$(SIM) traffic
 
-scam:          ## play the scripted scam chain
-	$(SIM) scam
+scam:          ## play the scripted scam chain (ARGS="--speed 50 --leg-delay 0.1")
+	$(SIM) scam $(ARGS)
 
 report:        ## victim reports the scam: opens a funds recovery at Banco Aurora
 	$(SIM) report

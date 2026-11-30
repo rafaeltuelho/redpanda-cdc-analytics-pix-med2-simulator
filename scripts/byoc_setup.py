@@ -191,6 +191,7 @@ def drop_shell_exports(env: dict[str, str]) -> None:
     example = ROOT / ".env.example"
     if example.exists():
         keys |= set(re.findall(r"(?m)^\s*#?\s*([A-Za-z_][A-Za-z0-9_]*)=", example.read_text()))
+    keys -= {"TZ"}  # display only; the Makefile exports the laptop's zone when .env has none
     stale = sorted(k for k in keys if k in os.environ and os.environ[k] != env.get(k))
     for k in stale:
         del os.environ[k]
