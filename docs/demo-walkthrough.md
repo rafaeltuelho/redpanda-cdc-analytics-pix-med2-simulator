@@ -13,7 +13,7 @@ It takes about 15 minutes with the Redpanda SQL detour, or 10 without it. For wh
    make ui
    ```
 
-   Open http://localhost:8000 and go full screen.
+   Open http://localhost:8000 and go full screen. For a Portuguese-speaking audience, click **PT** in the header or open http://localhost:8000/?lang=pt-BR; the browser remembers the choice.
 3. **Clean slate:** if the console opens on a finished recovery, press **New run**.
 4. **SQL terminal:** in a second window, open a psql session on Redpanda SQL and keep it beside the browser:
 

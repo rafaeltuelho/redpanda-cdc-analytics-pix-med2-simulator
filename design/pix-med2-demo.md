@@ -286,6 +286,7 @@ Dark operations-console look, presenter-friendly, two tabs. See the mockup (keys
   - *Victim · Aurora app:* phone screen. Home → Pix sent → report the scam → recovery tracker (blocked so far) → incoming MED refunds. In the live console, the app's **Report a scam (MED)** button opens the recovery once the scam has played.
   - *Bank analysts:* MED back-office for each bank, with its NI inbox (RECEIVED → BLOCKED → AGREED / DISAGREED → REFUNDED). During Análise, Cerrado's NI has a "Reject instead" button that re-runs the step and shows the connected-branch rule.
 - **Drawers (toggle):** left = compact data flow with live particles; right = Redpanda SQL query inspector with the trace parameters and every statement, latency, rows and live/Iceberg source. Each statement has a copy button, with its parameters filled in, so the presenter can run it in psql.
+- **Language:** the console speaks English or Brazilian Portuguese (pt-BR), switched with **EN / PT** in the header or `?lang=pt-BR` in the URL. The MED stage names stay in Portuguese in both, and so do data values (table names, statuses in the CDC ticker, account IDs, the DICT trace parameter names). The engine's query titles and score reasons are English; the console translates them on screen, so the CLI's output doesn't change.
 - **Bottom:** CDC event ticker (hidden until the presenter toggles it with the **CDC** button or `C`), scoreboard (contested, blocked, recovered, MED 1.0 marker, analysis and refund timers).
 
 **Architecture tab** (the platform explanation)
@@ -483,6 +484,7 @@ The 7 days is the analysis window; the refund stage follows it.
 | **SSE** | Server-Sent Events: one-way stream from the backend to the browser. |
 | **SVG** | Scalable Vector Graphics: the browser's vector drawing format; the console draws the money trail and the data-flow diagrams in it. |
 | **Vite / React** | The console's build tool and UI library ([ui/](../ui/)). |
+| **i18n** | Internationalization: the console's text comes in English and Brazilian Portuguese (pt-BR) from [ui/src/i18n.tsx](../ui/src/i18n.tsx). |
 | **RDS** | Amazon Relational Database Service (managed Postgres). |
 | **Kafka Streams / state store** | Java library for stateful stream processing on Kafka-API topics; the state store holds per-key state (for example per-account counters). |
 

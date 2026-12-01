@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { cdcBus } from '../api'
 import { brl, bankByAccount, bankByIspb } from '../banks'
 import { NODE_H, NODE_W, VIEW_W, particle, refundPath, type GEdge, type GNode, type Graph } from '../graph'
+import { useI18n, type Dict } from '../i18n'
 import type { Case, NI, QueryRecord, Score } from '../types'
 
 export interface Reveal { hop: number; nis: number; refunds: number }
@@ -22,6 +23,7 @@ interface Props {
 interface NodeView { cls: string[]; status: string; tag: string; badges: [string, string][]; tip: string }
 
 export function MoneyTrail({ graph, kase, reveal, decided, lastQuery, hopLabel, onOpenSql }: Props) {
+  const { t, et, num } = useI18n()
   const edgeRefs = useRef(new Map<string, SVGPathElement>())
   const layer = useRef<SVGGElement>(null)
   const noise = useRef<SVGGElement>(null)
@@ -52,51 +54,51 @@ export function MoneyTrail({ graph, kase, reveal, decided, lastQuery, hopLabel, 
     const inbound = graph.edges.filter(e => e.dst === n.id)
     if (n.kind === 'victim') {
       v.cls.push('victim')
-      v.status = 'Victim'
-      v.tag = kase ? 'ROOT' : ''
+      v.status = t.victim
+      v.tag = kase ? t.root : ''
       return v
     }
-    const t = n.traced
+    const tr = n.traced
     const s: Score | undefined = scores.get(n.id)
     const ni: NI | undefined = nis.get(n.id)
     const rf = refunded.get(n.id)
-    v.status = `received ${brl(inbound.reduce((a, e) => a + e.amount, 0))}`
+    v.status = t.receivedAmt(brl(inbound.reduce((a, e) => a + e.amount, 0)))
     const rootDst = kase && graph.edges.find(e => e.id === kase.root_e2e_id)?.dst === n.id
-    if ((t && nodeTraced(n)) || rootDst) v.cls.push('tainted')
-    if (t && nodeTraced(n) && reveal.hop >= t.hop) {
-      const left = t.taint_in - t.taint_out
+    if ((tr && nodeTraced(n)) || rootDst) v.cls.push('tainted')
+    if (tr && nodeTraced(n) && reveal.hop >= tr.hop) {
+      const left = tr.taint_in - tr.taint_out
       const cashOut = graph.edges.some(e => e.src === n.id && e.traced?.state === 'cash_out')
-      if (t.stop === 'in_flight') v.status = 'in flight…'
-      else if (t.taint_out === 0) v.status = `at rest · ${brl(t.taint_in)}`
-      else if (cashOut) v.status = `cash-out · ${brl(left)} left`
-      else v.status = `${brl(left)} tainted left`
-      if (t.stop === 'max_hops') v.status = `max hops · ${brl(t.taint_in)}`
-      if (t.stop === 'max_transactions') v.status = `max transactions · ${brl(t.taint_in)}`
+      if (tr.stop === 'in_flight') v.status = t.inFlightNode
+      else if (tr.taint_out === 0) v.status = t.atRest(brl(tr.taint_in))
+      else if (cashOut) v.status = t.cashOutLeft(brl(left))
+      else v.status = t.taintedLeft(brl(left))
+      if (tr.stop === 'max_hops') v.status = t.maxHops(brl(tr.taint_in))
+      if (tr.stop === 'max_transactions') v.status = t.maxTx(brl(tr.taint_in))
     }
     if (s) {
-      v.badges.push(...historyBadges(s))
-      v.tip = `risk ${s.risk.toFixed(2)} × ${brl(s.taint_in)} tainted = score ${brl(s.score)}\n` + s.reasons.join('\n')
+      v.badges.push(...historyBadges(s, t))
+      v.tip = t.scoreTip(num(s.risk, 2), brl(s.taint_in), brl(s.score)) + '\n' + s.reasons.map(et).join('\n')
       if (s.prioritized) v.tag = `P${s.priority}`
-      else { v.cls = v.cls.filter(c => c !== 'tainted'); v.cls.push('depri'); v.status = 'not prioritized' }
+      else { v.cls = v.cls.filter(c => c !== 'tainted'); v.cls.push('depri'); v.status = t.notPrioritized }
     }
     if (ni) {
       v.cls = v.cls.filter(c => c !== 'tainted')
       v.cls.push('blocked')
-      v.status = `🔒 ${brl(ni.blocked_at_block)} blocked`
+      v.status = t.blockedNode(brl(ni.blocked_at_block))
       if (decided && ni.decision === 'DISAGREED') {
         v.cls = v.cls.filter(c => c !== 'blocked')
         v.cls.push('rejected')
-        v.status = 'NI rejected · block released'
+        v.status = t.niRejected
       } else if (decided) {
-        v.badges.push(['⚑ fraud mark', 'warn'])
-        if (!ni.connected) { v.cls.push('disc'); v.status = 'marked · branch disconnected' }
+        v.badges.push([t.fraudMark, 'warn'])
+        if (!ni.connected) { v.cls.push('disc'); v.status = t.markedDisc }
       }
       if (rf) {
         v.cls = v.cls.filter(c => c !== 'blocked')
         v.cls.push('refunded')
-        v.status = `✓ ${brl(rf.refunded)} refunded`
+        v.status = t.refundedNode(brl(rf.refunded))
       } else if (ni.status === 'CLOSED' && reveal.refunds === Infinity && ni.connected && ni.decision === 'AGREED') {
-        v.status = 'closed · nothing left to refund'
+        v.status = t.closedNothing
       }
     }
     if (disconnected.has(n.id) && !v.cls.includes('disc') && !v.cls.includes('rejected')) v.cls.push('disc')
@@ -110,9 +112,9 @@ export function MoneyTrail({ graph, kase, reveal, decided, lastQuery, hopLabel, 
     const isRoot = kase && e.id === kase.root_e2e_id
     if (traceShown(e) || isRoot) {
       const tr = e.traced
-      if (tr?.state === 'in_flight') { cls.push('inflight'); label = `${brl(tr.taint)} · in flight` }
+      if (tr?.state === 'in_flight') { cls.push('inflight'); label = t.inFlightEdge(brl(tr.taint)) }
       else { cls.push('tainted'); lcls.push('tainted') }
-      if (tr && tr.taint < tr.amount && tr.state !== 'in_flight') label = `${brl(tr.taint)} of ${brl(tr.amount)}`
+      if (tr && tr.taint < tr.amount && tr.state !== 'in_flight') label = t.partOf(brl(tr.taint), brl(tr.amount))
       const s = scores.get(e.dst)
       if (s && !s.prioritized) { cls.splice(cls.indexOf('tainted'), 1, 'depri'); lcls.splice(lcls.indexOf('tainted'), 1, 'depri') }
     }
@@ -170,9 +172,9 @@ export function MoneyTrail({ graph, kase, reveal, decided, lastQuery, hopLabel, 
 
   return (
     <section className="panel">
-      <div className="ph">Money trail<span className="sp" />
-        <span className="chip" id="lastq" title="Open the SQL inspector" onClick={onOpenSql}>
-          {lastQuery ? `SQL · ${lastQuery.title} · ${Math.round(lastQuery.ms)} ms` : 'no queries yet'}
+      <div className="ph">{t.moneyTrail}<span className="sp" />
+        <span className="chip" id="lastq" title={t.openSql} onClick={onOpenSql}>
+          {lastQuery ? `SQL · ${et(lastQuery.title)} · ${Math.round(lastQuery.ms)} ms` : t.noQueries}
         </span>
         <span className="chip">{hopLabel}</span>
       </div>
@@ -203,7 +205,7 @@ export function MoneyTrail({ graph, kase, reveal, decided, lastQuery, hopLabel, 
         <g>{[...graph.nodes.values()].map(n => n.kind === 'cash'
           ? (
             <g key={n.id} className={'cash node' + (disconnected.has(n.id) ? ' disc' : '')} transform={`translate(${n.x},${n.y})`}>
-              <circle r={24} /><text y={-2}>CASH</text><text y={10}>OUT</text>
+              <circle r={24} />{t.cash.map((w, i) => <text key={i} y={t.cash.length === 1 ? 4 : i ? 10 : -2}>{w}</text>)}
             </g>
           )
           : <NodeCard key={n.id} n={n} v={view(n)} />)}</g>
@@ -214,13 +216,13 @@ export function MoneyTrail({ graph, kase, reveal, decided, lastQuery, hopLabel, 
         <g ref={layer} />
       </svg>
       <div className="legend">
-        <span><i style={{ borderColor: '#46557a' }} />Pix transfer</span>
-        <span><i style={{ borderColor: 'var(--taint)' }} />traced (tainted)</span>
-        <span><i style={{ borderColor: 'var(--taint)', borderTopStyle: 'dashed' }} />in flight</span>
-        <span><i style={{ borderColor: '#3a465f', borderTopStyle: 'dotted' }} />not prioritized</span>
-        <span><i style={{ borderColor: 'var(--ni)' }} />blocked (CDC-confirmed)</span>
-        <span><i style={{ borderColor: 'var(--refund)', borderTopStyle: 'dashed' }} />refund</span>
-        {kase?.scores.length ? <span className="note">hover a card for its score</span> : null}
+        <span><i style={{ borderColor: '#46557a' }} />{t.legend.pix}</span>
+        <span><i style={{ borderColor: 'var(--taint)' }} />{t.legend.traced}</span>
+        <span><i style={{ borderColor: 'var(--taint)', borderTopStyle: 'dashed' }} />{t.legend.inFlight}</span>
+        <span><i style={{ borderColor: '#3a465f', borderTopStyle: 'dotted' }} />{t.legend.depri}</span>
+        <span><i style={{ borderColor: 'var(--ni)' }} />{t.legend.blocked}</span>
+        <span><i style={{ borderColor: 'var(--refund)', borderTopStyle: 'dashed' }} />{t.legend.refund}</span>
+        {kase?.scores.length ? <span className="note">{t.legend.hover}</span> : null}
       </div>
     </section>
   )
@@ -256,16 +258,13 @@ function NodeCard({ n, v }: { n: GNode; v: NodeView }) {
 }
 
 /** Short badges for the history signals the score used (design §5.1). */
-function historyBadges(s: Score): [string, string][] {
+function historyBadges(s: Score, t: Dict): [string, string][] {
   const g = s.signals, out: [string, string][] = []
   const age = g.age_days
-  if (age !== null && age < 90) out.push([`${age} days old`, 'hist'])
-  if (age !== null && age < 60 && g.senders_90d >= 10) out.push([`${g.inbound_90d} in / ${g.senders_90d} senders`, 'hist'])
-  if (g.kyc_tier === 1) out.push(['KYC tier 1', 'hist'])
-  if (g.kyc_tier === 3 && age !== null && age >= 730) out.push([`business · ${Math.floor(age / 365)} yrs · steady`, 'hist'])
-  if (g.prior_marks) {
-    const d = g.last_mark_days ?? 0
-    out.push([`⚑ marked ${d === 0 ? 'today' : d < 14 ? `${d} d ago` : `${Math.round(d / 7)} wk ago`}`, 'warn'])
-  }
+  if (age !== null && age < 90) out.push([t.badge.age(age), 'hist'])
+  if (age !== null && age < 60 && g.senders_90d >= 10) out.push([t.badge.senders(g.inbound_90d, g.senders_90d), 'hist'])
+  if (g.kyc_tier === 1) out.push([t.badge.kyc1, 'hist'])
+  if (g.kyc_tier === 3 && age !== null && age >= 730) out.push([t.badge.business(Math.floor(age / 365)), 'hist'])
+  if (g.prior_marks) out.push([t.badge.marked(g.last_mark_days ?? 0), 'warn'])
   return out
 }

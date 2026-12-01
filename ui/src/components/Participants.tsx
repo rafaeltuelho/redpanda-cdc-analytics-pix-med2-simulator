@@ -1,6 +1,7 @@
 // Left column: the victim's banking app, or the receiving banks' MED back offices.
 
 import { BANKS, bankByIspb, brl, hhmmss, shortE2e } from '../banks'
+import { useI18n } from '../i18n'
 import type { Case, NI, ScamHop, VictimView } from '../types'
 
 export type PView = 'victim' | 'bank'
@@ -20,15 +21,14 @@ interface PhoneProps {
   onReport?: () => void   // set once the scam has finished: the victim reports it from her app
 }
 
-const VSTEPS = ['Recovery opened', 'Tracing the money', 'Blocking funds', 'Banks analysing (≤ 7 d)', 'Refunds']
-
 export function Phone(p: PhoneProps) {
+  const { t } = useI18n()
   const hdr = (
     <div className="apph"><div className="av">A</div>
       <div><b>Banco Aurora</b><small>Ana · ag 0001 · {p.victim?.account ?? 'AUR-118204'}</small></div></div>
   )
   const steps = (a: number) => (
-    <div className="steps2">{VSTEPS.map((s, i) => <div key={s} className={i < a ? 'd' : i === a ? 'a' : ''}><i />{s}</div>)}</div>
+    <div className="steps2">{t.vsteps.map((s, i) => <div key={s} className={i < a ? 'd' : i === a ? 'a' : ''}><i />{s}</div>)}</div>
   )
   const institutions = new Set((p.kase?.trace?.nodes ?? []).filter(n => n.kind === 'account').map(n => n.ispb)).size
   let body: JSX.Element
@@ -36,65 +36,65 @@ export function Phone(p: PhoneProps) {
     case 'home':
       body = <>
         {hdr}
-        <div className="bal"><small>Balance</small><b>{p.victim ? brl(p.victim.balance) : '…'}</b></div>
-        <div className="card2"><h4>Recent</h4>
+        <div className="bal"><small>{t.balance}</small><b>{p.victim ? brl(p.victim.balance) : '…'}</b></div>
+        <div className="card2"><h4>{t.recent}</h4>
           {(p.victim?.recent ?? []).slice(0, 4).map(r => (
             <div className="row" key={r.end_to_end_id + r.direction}>
-              <span>{r.entry_type === 'MED_REFUND' ? 'Devolução MED' : 'Pix'} · {r.counterparty_acct}</span>
+              <span>{r.entry_type === 'MED_REFUND' ? t.medRefund : 'Pix'} · {r.counterparty_acct}</span>
               <span className={r.direction === 'DEBIT' ? 'neg' : 'pos'}>{r.direction === 'DEBIT' ? '−' : '+'}{brl(r.amount_cents)}</span>
             </div>
           ))}
-          {!p.victim && <div className="row"><span style={{ color: 'var(--dim)' }}>loading from Redpanda SQL…</span><span /></div>}
+          {!p.victim && <div className="row"><span style={{ color: 'var(--dim)' }}>{t.loadingSql}</span><span /></div>}
         </div>
-        <div className="card2" style={{ fontSize: 11, color: 'var(--muted)' }}>Found a great deal on a phone at <b style={{ color: 'var(--text)' }}>Loja EletroTop</b>… pay with Pix?</div>
+        <div className="card2" style={{ fontSize: 11, color: 'var(--muted)' }}>{t.deal}</div>
       </>
       break
     case 'sent':
       body = <>
         {hdr}
         {p.root
-          ? <div className="card2" style={{ textAlign: 'center' }}><div style={{ fontSize: 26 }}>✓</div><h4>Pix sent</h4>
+          ? <div className="card2" style={{ textAlign: 'center' }}><div style={{ fontSize: 26 }}>✓</div><h4>{t.pixSent}</h4>
               <div style={{ font: '600 22px var(--mono)' }}>{brl(p.root.amount)}</div>
-              <div style={{ color: 'var(--muted)', fontSize: 11, marginTop: 4 }}>to Loja EletroTop · {BANKS.vento.name}<br />{shortE2e(p.root.e2e)} · {p.root.at}</div></div>
-          : <div className="card2" style={{ textAlign: 'center', color: 'var(--muted)' }}>Sending Pix…</div>}
-        <div className="card2" style={{ fontSize: 11, color: 'var(--muted)' }}>Minutes later · the seller stopped replying. Website offline.</div>
+              <div style={{ color: 'var(--muted)', fontSize: 11, marginTop: 4 }}>{t.toShop(BANKS.vento.name)}<br />{shortE2e(p.root.e2e)} · {p.root.at}</div></div>
+          : <div className="card2" style={{ textAlign: 'center', color: 'var(--muted)' }}>{t.sendingPix}</div>}
+        <div className="card2" style={{ fontSize: 11, color: 'var(--muted)' }}>{t.sellerGone}</div>
         <button className="bigbtn" disabled={!p.onReport} onClick={p.onReport}
-          title={p.onReport ? 'Report the scam and open a funds recovery' : 'Wait for the scam to finish'}>Report a scam (MED)</button>
+          title={p.onReport ? t.reportTitle : t.reportWait}>{t.reportScam}</button>
       </>
       break
     case 'report':
       body = <>
         {hdr}
-        <div className="card2"><h4>Contest this Pix</h4>
-          <div className="row"><span>Transaction</span><span>{shortE2e(p.root?.e2e ?? p.kase?.root_e2e_id)}</span></div>
-          <div className="row"><span>Amount</span><span>{brl(p.root?.amount ?? p.kase?.contested ?? 0)}</span></div>
-          <div className="row"><span>Reason</span><span>Fake seller</span></div></div>
+        <div className="card2"><h4>{t.contestPix}</h4>
+          <div className="row"><span>{t.transaction}</span><span>{shortE2e(p.root?.e2e ?? p.kase?.root_e2e_id)}</span></div>
+          <div className="row"><span>{t.amount}</span><span>{brl(p.root?.amount ?? p.kase?.contested ?? 0)}</span></div>
+          <div className="row"><span>{t.reason}</span><span>{t.fakeSeller}</span></div></div>
         {p.kase
-          ? <div className="card2" style={{ borderColor: '#22d3ee66' }}><span className="pill cy">Funds recovery opened</span>
+          ? <div className="card2" style={{ borderColor: '#22d3ee66' }}><span className="pill cy">{t.recoveryOpened}</span>
               <div style={{ font: '500 11px var(--mono)', marginTop: 6 }}>{p.kase.recovery_id}</div>
-              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>We'll follow your money beyond the first account.</div></div>
-          : <div className="bigbtn">Submitting report…</div>}
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>{t.followMoney}</div></div>
+          : <div className="bigbtn">{t.submitting}</div>}
       </>
       break
     case 'tracing':
       body = <>
         {hdr}
         <div className="card2"><h4>{p.kase?.recovery_id}</h4>{steps(p.vstage)}</div>
-        <div className="bal"><small>Blocked so far</small><b>{brl(p.blocked)}</b></div>
-        <div className="card2" style={{ fontSize: 11, color: 'var(--muted)' }}>{institutions || '–'} institutions involved · {p.hops} hops traced</div>
+        <div className="bal"><small>{t.blockedSoFar}</small><b>{brl(p.blocked)}</b></div>
+        <div className="card2" style={{ fontSize: 11, color: 'var(--muted)' }}>{t.involved(institutions || '–', p.hops)}</div>
       </>
       break
     case 'refunds':
       body = <>
         {hdr}
-        <div className="card2"><h4>MED refunds</h4>
+        <div className="card2"><h4>{t.medRefunds}</h4>
           {p.refunds.length
-            ? p.refunds.map(r => <div className="row" key={r.ni_id}><span>Devolução MED · {bankByIspb(r.ispb).name}</span><span className="pos">+{brl(r.refunded)}</span></div>)
-            : <div className="row"><span style={{ color: 'var(--dim)' }}>waiting for first refund…</span><span /></div>}
+            ? p.refunds.map(r => <div className="row" key={r.ni_id}><span>{t.medRefund} · {bankByIspb(r.ispb).name}</span><span className="pos">+{brl(r.refunded)}</span></div>)
+            : <div className="row"><span style={{ color: 'var(--dim)' }}>{t.waitingRefund}</span><span /></div>}
         </div>
-        <div className="bal" style={{ background: 'linear-gradient(135deg,#134e2c,#0f2a1c)' }}><small>Recovered</small>
-          <b>{brl(p.recovered)} <span style={{ fontSize: 12, color: '#bbf7d0' }}>of {brl(p.kase?.contested ?? 0)}</span></b></div>
-        {p.closed ? <div className="bigbtn ok">Recovery closed</div> : steps(4)}
+        <div className="bal" style={{ background: 'linear-gradient(135deg,#134e2c,#0f2a1c)' }}><small>{t.recovered}</small>
+          <b>{brl(p.recovered)} <span style={{ fontSize: 12, color: '#bbf7d0' }}>{t.of} {brl(p.kase?.contested ?? 0)}</span></b></div>
+        {p.closed ? <div className="bigbtn ok">{t.recoveryClosed}</div> : steps(4)}
       </>
       break
   }
@@ -118,6 +118,7 @@ interface AnalystsProps {
 }
 
 export function Analysts({ kase, shown, deciding, rejects, onToggle, onSend, busy }: AnalystsProps) {
+  const { t, et, num } = useI18n()
   const scores = new Map((kase?.scores ?? []).map(s => [s.account_id, s]))
   const label = (n: NI) => n.refunded > 0 ? 'REFUNDED' : n.status === 'CLOSED' ? (n.decision === 'DISAGREED' ? 'DISAGREED' : 'RELEASED') : n.status
   return (
@@ -126,33 +127,33 @@ export function Analysts({ kase, shown, deciding, rejects, onToggle, onSend, bus
         const list = shown.filter(n => n.ispb === b.ispb)
         return (
           <div className="bo" key={b.code}>
-            <div className="boh"><i style={{ background: b.hex }} />{b.name} · MED back-office
+            <div className="boh"><i style={{ background: b.hex }} />{b.name} · {t.backOffice}
               <span style={{ marginLeft: 'auto', color: 'var(--dim)', fontWeight: 400 }}>{list.length} NI</span></div>
             {list.length ? list.map(n => {
               const s = scores.get(n.account_id)
               const rej = rejects.has(n.account_id)
               return (
                 <div className="ni" key={n.ni_id}>
-                  <div className="l1"><span>{n.ni_id}</span><span className={'st-' + label(n)}>{label(n)}</span></div>
-                  <div className="l2"><span>{n.account_id} · req {brl(n.amount)}</span>
-                    <span>{n.status === 'RECEIVED' ? '' : n.refunded ? `refunded ${brl(n.refunded)}` : `blocked ${brl(n.blocked)}`}</span></div>
-                  {s && <div className="why">P{n.priority} · risk {s.risk.toFixed(2)} · {s.reasons.slice(0, 2).join('; ')}</div>}
-                  {!n.connected && n.decision === 'AGREED' && <div className="why" style={{ color: '#fdba74' }}>branch disconnected from the root: no refund</div>}
+                  <div className="l1"><span>{n.ni_id}</span><span className={'st-' + label(n)}>{t.niStatus[label(n)] ?? label(n)}</span></div>
+                  <div className="l2"><span>{n.account_id} · {t.req} {brl(n.amount)}</span>
+                    <span>{n.status === 'RECEIVED' ? '' : n.refunded ? t.refundedAmt(brl(n.refunded)) : t.blockedAmt(brl(n.blocked))}</span></div>
+                  {s && <div className="why">P{n.priority} · {t.risk} {num(s.risk, 2)} · {s.reasons.slice(0, 2).map(et).join('; ')}</div>}
+                  {!n.connected && n.decision === 'AGREED' && <div className="why" style={{ color: '#fdba74' }}>{t.branchOff}</div>}
                   {deciding && (
                     <div className="act">
-                      <button className={rej ? '' : 'sel'} disabled={busy} onClick={() => onToggle(n.account_id, false)}>Agree</button>
-                      <button className={'rej' + (rej ? ' sel' : '')} disabled={busy} onClick={() => onToggle(n.account_id, true)}>Reject</button>
+                      <button className={rej ? '' : 'sel'} disabled={busy} onClick={() => onToggle(n.account_id, false)}>{t.agree}</button>
+                      <button className={'rej' + (rej ? ' sel' : '')} disabled={busy} onClick={() => onToggle(n.account_id, true)}>{t.reject}</button>
                     </div>
                   )}
                 </div>
               )
-            }) : <div className="boempty">No infraction notifications</div>}
+            }) : <div className="boempty">{t.noNis}</div>}
           </div>
         )
       })}
       {deciding && (
         <div className="bo send"><button className="primary" disabled={busy} onClick={onSend}>
-          Send decisions{rejects.size ? ` (${rejects.size} rejected)` : ' (all agree)'}</button></div>
+          {t.sendDecisions(rejects.size)}</button></div>
       )}
     </div>
   )

@@ -10,6 +10,7 @@ import { MoneyTrail, type Reveal } from './components/MoneyTrail'
 import { Analysts, Phone, type PhoneState, type PView } from './components/Participants'
 import { Scoreboard, SqlDrawer, Ticker } from './components/Panels'
 import { buildGraph } from './graph'
+import { LANGS, useI18n, type Dict } from './i18n'
 import type { Case, CdcEvent, QueryRecord, ScamState, Stats, TraceParams, VictimView } from './types'
 
 const STAGES = ['Instauração', 'Rastreio', 'Priorização', 'Bloqueio', 'Análise', 'Devolução', 'Conclusão']
@@ -17,24 +18,20 @@ const ALLPG = ['pg_aurora', 'pg_vento', 'pg_cerrado', 'cn_aurora', 'cn_vento', '
 const DEFAULT_PARAMS: TraceParams = { min_transaction_amount: 5000, max_transactions: 20, hop_window_s: 6 * 3600, max_hops: 5 }
 const ALL: Reveal = { hop: Infinity, nis: Infinity, refunds: Infinity }
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
-const hopsDone = (n: number) => `done · ${n} hop${n === 1 ? "" : "s"}`
+type HopLabel = { k: 'hop' | 'done'; n: number } | { k: 'tracing' }
+const hopText = (t: Dict, h: HopLabel) => (h.k === 'tracing' ? t.tracing : h.k === 'hop' ? t.hop(h.n) : t.hopsDone(h.n))
+type Busy = keyof Dict['busy']
 
-interface Step { t: string; x: string; pv: PView; hot: string[]; wb?: boolean; stages: number[] }
+// Each step's title and narration live in i18n.tsx (t.steps), in the same order.
+interface Step { pv: PView; hot: string[]; wb?: boolean; stages: number[] }
 const STEPS: Step[] = [
-  { t: 'A normal day', pv: 'victim', stages: [], hot: [...ALLPG, 't_ledger', 't_med', 'ice'],
-    x: 'Background Pix traffic between three institutions. Each bank’s Postgres ledger streams through its own CDC pipeline; 90 days of history sit in Iceberg.' },
-  { t: 'The scam', pv: 'victim', stages: [], hot: [...ALLPG, 't_ledger'],
-    x: 'Ana pays R$ 5.000 to a fake seller. Within minutes the money spreads across mule accounts in all three banks (the simulator plays it 10× faster).' },
-  { t: '1 · Instauração', pv: 'victim', stages: [0], hot: ['pg_aurora', 'cn_aurora', 't_med', 'sql', 'ui'],
-    x: 'Ana reports the scam in Aurora’s app. Aurora opens a Funds Recovery on the root transaction; CDC carries it to the MED layer in seconds.' },
-  { t: '2 · Rastreio', pv: 'victim', stages: [1], hot: ['sql', 't_ledger', 'ice', 'ui'],
-    x: 'Redpanda SQL has no recursive CTEs, so the engine runs one query per hop (breadth-first) with the BCB trace parameters. Open SQL to see each one, or change a parameter and re-run.' },
-  { t: '3–4 · Priorização & Bloqueio', pv: 'bank', stages: [2, 3], hot: ['ui', ...ALLPG, 't_med', 'sql', 'ice'], wb: true,
-    x: '90 days of history (Iceberg) rank the traced accounts. The engine writes infraction notifications (NIs) to each bank’s Postgres; blocks come back through CDC.' },
-  { t: '5 · Análise', pv: 'bank', stages: [4], hot: [...ALLPG, 't_med', 'sql', 'ui'], wb: true,
-    x: 'Receiving PSPs accept or reject each NI within 7 days. Only branches connected to the root can be refunded. Try rejecting Cerrado’s NI, then send the decisions.' },
-  { t: '6–7 · Devolução & Conclusão', pv: 'victim', stages: [5], hot: ['ui', ...ALLPG, 't_ledger', 'sql'], wb: true,
-    x: 'Refunds run in sequence: root receiver first, then by priority, each capped at what is still owed. Each refund is a new Pix that lands in Ana’s account via CDC.' },
+  { pv: 'victim', stages: [], hot: [...ALLPG, 't_ledger', 't_med', 'ice'] },
+  { pv: 'victim', stages: [], hot: [...ALLPG, 't_ledger'] },
+  { pv: 'victim', stages: [0], hot: ['pg_aurora', 'cn_aurora', 't_med', 'sql', 'ui'] },
+  { pv: 'victim', stages: [1], hot: ['sql', 't_ledger', 'ice', 'ui'] },
+  { pv: 'bank', stages: [2, 3], hot: ['ui', ...ALLPG, 't_med', 'sql', 'ice'], wb: true },
+  { pv: 'bank', stages: [4], hot: [...ALLPG, 't_med', 'sql', 'ui'], wb: true },
+  { pv: 'victim', stages: [5], hot: ['ui', ...ALLPG, 't_ledger', 'sql'], wb: true },
 ]
 
 /** Which step a case (from a reload, or another window) has reached. */
@@ -50,8 +47,9 @@ function stepOf(scam: ScamState | null, c: Case | null): number {
 }
 
 export function App() {
+  const { t, lang, setLang, num } = useI18n()
   const [step, setStep] = useState(0)
-  const [busy, setBusy] = useState<string | null>(null)
+  const [busy, setBusy] = useState<Busy | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [connected, setConnected] = useState(true)
   const [view, setView] = useState<'rec' | 'arch'>('rec')
@@ -70,7 +68,7 @@ export function App() {
   const [stats, setStats] = useState<Stats | null>(null)
   const [victim, setVictim] = useState<VictimView | null>(null)
   const [rate, setRate] = useState(0)
-  const [hopLabel, setHopLabel] = useState('hop 0')
+  const [hopLabel, setHopLabel] = useState<HopLabel>({ k: 'hop', n: 0 })
   const stamps = useRef<number[]>([])
   const caseRef = useRef<Case | null>(null)
   caseRef.current = kase
@@ -84,7 +82,7 @@ export function App() {
       setCase(s.case)
       setStats(s.stats)
       setStep(stepOf(s.scam, s.case))
-      if (s.case?.trace) setHopLabel(hopsDone(s.case.trace.rounds))
+      if (s.case?.trace) setHopLabel({ k: 'done', n: s.case.trace.rounds })
       setPview(STEPS[stepOf(s.scam, s.case)].pv)
     }).catch(e => setError(String(e.message ?? e)))
     api.queries().then(setQueries).catch(() => {})
@@ -119,7 +117,7 @@ export function App() {
 
   // ------------------------------------------------------------------ steps
 
-  const run = useCallback(async (label: string, fn: () => Promise<void>) => {
+  const run = useCallback(async (label: Busy, fn: () => Promise<void>) => {
     setBusy(label)
     setError(null)
     try { await fn() } catch (e) { setError((e as Error).message ?? String(e)) } finally { setBusy(null) }
@@ -129,18 +127,18 @@ export function App() {
     const maxHop = Math.max(0, ...(c.trace?.edges ?? []).map(e => e.hop))
     setReveal({ hop: 0, nis: 0, refunds: 0 })
     for (let h = 1; h <= maxHop; h++) {
-      setHopLabel(`hop ${h}`)
+      setHopLabel({ k: 'hop', n: h })
       setReveal(r => ({ ...r, hop: h }))
       await sleep(1000)
     }
-    setHopLabel(hopsDone(c.trace?.rounds ?? 0))
+    setHopLabel({ k: 'done', n: c.trace?.rounds ?? 0 })
     setReveal(ALL)
   }
 
-  const doTrace = (p: TraceParams) => run('Rastreio: tracing hop by hop in Redpanda SQL', async () => {
+  const doTrace = (p: TraceParams) => run('trace', async () => {
     const rid = caseRef.current!.recovery_id
     setReveal({ hop: 0, nis: 0, refunds: 0 })
-    setHopLabel('tracing…')
+    setHopLabel({ k: 'tracing' })
     const c = await api.trace(rid, p)
     setCase(c)
     await animateTrace(c)
@@ -154,13 +152,13 @@ export function App() {
       api.victim().then(setVictim).catch(() => {})
       if (!traffic) api.traffic(true).then(s => setTraffic(s.traffic)).catch(e => setError(e.message))
     } else if (n === 1) {
-      await run('The scam: the simulator is writing both legs of each transfer', async () => {
+      await run('scam', async () => {
         setScam(null)
         const s = await api.scam()
         setScam(s.scam)
       })
     } else if (n === 2) {
-      await run('Instauração: waiting for the recovery to arrive via CDC', async () => {
+      await run('report', async () => {
         const c = await api.report()
         setReveal({ hop: 0, nis: 0, refunds: 0 })
         setCase(c)
@@ -168,12 +166,12 @@ export function App() {
     } else if (n === 3 && rid) {
       await doTrace(params)
     } else if (n === 4 && rid) {
-      await run('Priorização: scoring from 90 days of history', async () => {
+      await run('prioritize', async () => {
         const c = await api.prioritize(rid)
         setCase(c)
         setReveal({ ...ALL, nis: 0, refunds: 0 })
         await sleep(900)
-        setBusy('Bloqueio: NIs written to the banks; waiting for CDC to confirm the blocks')
+        setBusy('block')
         const b = await api.block(rid)
         setCase(b)
         for (let i = 1; i <= b.nis.length; i++) {
@@ -183,7 +181,7 @@ export function App() {
         setReveal(r => ({ ...r, nis: Infinity }))
       })
     } else if (n === 6 && rid) {
-      await run('Devolução: refunds in sequence, each confirmed via CDC', async () => {
+      await run('refund', async () => {
         const c = await api.refund(rid)
         setCase(c)
         const k = c.nis.filter(x => x.refunded > 0).length
@@ -199,7 +197,7 @@ export function App() {
   }
 
   const decided = !!kase?.nis.some(n => n.decision)
-  const sendDecisions = () => run('Análise: banks send their decisions; waiting for CDC', async () => {
+  const sendDecisions = () => run('analysis', async () => {
     const c = await api.analysis(caseRef.current!.recovery_id, [...rejects])
     setCase(c)
   })
@@ -215,9 +213,9 @@ export function App() {
     if (step === 5 && !decided) return void sendDecisions()
     if (step < STEPS.length - 1) void enter(step + 1)
   }
-  const newRun = () => run('Starting over', async () => {
+  const newRun = () => run('reset', async () => {
     await api.reset()
-    setScam(null); setCase(null); setRejects(new Set()); setReveal(ALL); setHopLabel('hop 0'); setParams(DEFAULT_PARAMS)
+    setScam(null); setCase(null); setRejects(new Set()); setReveal(ALL); setHopLabel({ k: 'hop', n: 0 }); setParams(DEFAULT_PARAMS)
     await enter(0)
   })
 
@@ -256,61 +254,65 @@ export function App() {
   let noiseRows = 0
   const tickerRows = ticker.filter((_e, i) => !holdStory || i >= newestStory || noiseRows++ < 5).slice(0, 200)
   const S = STEPS[step]
+  const ST = t.steps[step]
   const activeStages = step === 6 && closed ? [6] : S.stages
   const lastQuery = queries[queries.length - 1] ?? null
   const retention = stats ? `${Math.round(stats.retention_s / 3600)} h` : '1 h'
   const phoneState: PhoneState = step === 0 ? 'home' : step === 1 ? 'sent' : step === 2 ? 'report' : step <= 5 ? 'tracing' : 'refunds'
   const vstage = step === 3 ? 1 : step === 4 ? 2 : step === 5 ? 3 : 1
   const summaryText = closed && kase
-    ? <>Recovered <b style={{ color: 'var(--refund)' }}>{brl(kase.summary.recovered)}</b> of {brl(kase.contested)} ({Math.round(kase.summary.recovered_pct)}%). MED 1.0 would have stopped at the first account: <b>{brl(kase.summary.med1)} ({Math.round(kase.summary.med1_pct)}%)</b>.</>
-    : S.x
+    ? t.summary(brl(kase.summary.recovered), brl(kase.contested), Math.round(kase.summary.recovered_pct), brl(kase.summary.med1), Math.round(kase.summary.med1_pct))
+    : ST.x
 
   return (
     <>
       <header>
         <div className="brand">
           <div className="logo">M</div>
-          <div><h1>MED 2.0 Recovery Console</h1>
-            <small>{kase ? `${kase.recovery_id} · root ${kase.root_e2e_id.slice(-4)} · ${bankByIspb('11111111').name}` : 'Redpanda CDC · Iceberg · SQL — no open recovery'}</small></div>
+          <div><h1>{t.title}</h1>
+            <small>{kase ? t.caseLine(kase.recovery_id, kase.root_e2e_id.slice(-4), bankByIspb('11111111').name) : t.noRecovery}</small></div>
         </div>
         <div className="tabs">
-          <button className={view === 'rec' ? 'sel' : ''} onClick={() => setView('rec')}>Recovery</button>
-          <button className={view === 'arch' ? 'sel' : ''} onClick={() => setView('arch')}>Architecture</button>
+          <button className={view === 'rec' ? 'sel' : ''} onClick={() => setView('rec')}>{t.tabRecovery}</button>
+          <button className={view === 'arch' ? 'sel' : ''} onClick={() => setView('arch')}>{t.tabArchitecture}</button>
         </div>
         <div className="stages">
           {STAGES.map((s, i) => (
-            <span key={s} title={s} className={'stage' + (activeStages.includes(i) ? ' active' : activeStages.length && i < Math.min(...activeStages) ? ' done' : '')}>{i + 1}. {s}</span>
+            <span key={s} title={s} className={'stage' + (activeStages.includes(i) ? ' active' : activeStages.length && i < Math.min(...activeStages) ? ' done' : '')}>{i + 1}<span className="sname">. {s}</span></span>
           ))}
         </div>
         <div className="controls">
-          <button className={'chip traffic' + (traffic ? ' on' : '')} title="Background Pix traffic from the simulator" aria-pressed={traffic}
+          <div className="lang" role="group" aria-label={t.language}>
+            {LANGS.map(l => <button key={l.code} className={lang === l.code ? 'sel' : ''} aria-pressed={lang === l.code} onClick={() => setLang(l.code)}>{l.label}</button>)}
+          </div>
+          <button className={'chip traffic' + (traffic ? ' on' : '')} title={t.trafficTitle} aria-pressed={traffic}
             onClick={() => api.traffic(!traffic).then(s => setTraffic(s.traffic)).catch(e => setError(e.message))}>
-            traffic {traffic ? 'on' : 'off'}</button>
-          <button className={flowOpen ? 'on' : ''} style={{ visibility: view === 'rec' ? 'visible' : 'hidden' }} title="Data flow drawer (F)" onClick={() => setFlowOpen(o => !o)}>Flow</button>
-          <button className={sqlOpen ? 'on' : ''} style={{ visibility: view === 'rec' ? 'visible' : 'hidden' }} title="SQL inspector drawer (Q)" onClick={() => setSqlOpen(o => !o)}>
+            {t.traffic(traffic)}</button>
+          <button className={flowOpen ? 'on' : ''} style={{ visibility: view === 'rec' ? 'visible' : 'hidden' }} title={t.flowTitle} onClick={() => setFlowOpen(o => !o)}>{t.flow}</button>
+          <button className={sqlOpen ? 'on' : ''} style={{ visibility: view === 'rec' ? 'visible' : 'hidden' }} title={t.sqlTitle} onClick={() => setSqlOpen(o => !o)}>
             SQL <span className="chip" style={{ padding: '0 5px' }}>{queries.length}</span></button>
-          <button className={cdcOpen ? 'on' : ''} title="CDC event ticker (C)" aria-pressed={cdcOpen} onClick={() => setCdcOpen(o => !o)}>CDC</button>
-          <button disabled={!!busy || step === 0} onClick={newRun} title="Forget this recovery and play a new scam">New run</button>
+          <button className={cdcOpen ? 'on' : ''} title={t.cdcTitle} aria-pressed={cdcOpen} onClick={() => setCdcOpen(o => !o)}>CDC</button>
+          <button disabled={!!busy || step === 0} onClick={newRun} title={t.newRunTitle}>{t.newRun}</button>
           <button className="primary" disabled={!canNext || (step === 6)} onClick={next}>
-            {step === 5 && !decided ? 'Send decisions ▶' : 'Next ▶'}</button>
+            {step === 5 && !decided ? t.sendDecisionsNext : t.next}</button>
         </div>
       </header>
 
       <div className="narr">
-        <span className="num">{step + 1}/{STEPS.length}</span><b>{S.t}</b>
+        <span className="num">{step + 1}/{STEPS.length}</span><b>{ST.t}</b>
         <span className="t">{summaryText}</span>
-        {busy && <span className="busy"><i />{busy}</span>}
+        {busy && <span className="busy"><i />{t.busy[busy]}</span>}
         {error && <span className="err" title={error}>{error}</span>}
-        {scam?.error && step === 1 && <span className="err" title={scam.error}>simulator: {scam.error.split('\n').pop()}</span>}
-        <div className="dots">{STEPS.map((s, i) => <i key={s.t} title={s.t} className={i <= step ? 'on' : ''} />)}</div>
+        {scam?.error && step === 1 && <span className="err" title={scam.error}>{t.simulator}: {scam.error.split('\n').pop()}</span>}
+        <div className="dots">{t.steps.map((s, i) => <i key={i} title={s.t} className={i <= step ? 'on' : ''} />)}</div>
       </div>
 
       <div id="view-rec" className={(view === 'rec' ? '' : 'hidden-view') + (cdcOpen ? '' : ' cdc-off')}>
         <div className="recmain">
           <section className="panel pcol">
             <div className="seg">
-              <button className={pview === 'victim' ? 'sel' : ''} onClick={() => setPview('victim')}>Victim · Aurora app</button>
-              <button className={pview === 'bank' ? 'sel' : ''} onClick={() => setPview('bank')}>Bank analysts</button>
+              <button className={pview === 'victim' ? 'sel' : ''} onClick={() => setPview('victim')}>{t.victimTab}</button>
+              <button className={pview === 'bank' ? 'sel' : ''} onClick={() => setPview('bank')}>{t.banksTab}</button>
             </div>
             <div className="pbody">
               {pview === 'victim'
@@ -324,14 +326,14 @@ export function App() {
             </div>
           </section>
 
-          <MoneyTrail graph={graph} kase={kase} reveal={reveal} decided={decided} lastQuery={lastQuery} hopLabel={hopLabel} onOpenSql={() => setSqlOpen(true)} />
+          <MoneyTrail graph={graph} kase={kase} reveal={reveal} decided={decided} lastQuery={lastQuery} hopLabel={hopText(t, hopLabel)} onOpenSql={() => setSqlOpen(true)} />
 
           <section className={'panel drawer left' + (flowOpen ? ' open' : '')}>
-            <div className="ph">Data flow<span className="chip">coordinator view</span><button className="x" onClick={() => setFlowOpen(false)}>✕</button></div>
+            <div className="ph">{t.dataFlow}<span className="chip">{t.coordinatorView}</span><button className="x" onClick={() => setFlowOpen(false)}>✕</button></div>
             <FlowDiagram hot={S.hot} writeBack={!!S.wb} retention={retention} />
             <div className="flowstats">
-              <div className="stat"><b>{rate.toFixed(1)}</b><small>CDC events / s</small></div>
-              <div className="stat"><b>{stats ? stats.pix_ledger.iceberg_only.toLocaleString('en-US') : '–'}</b><small>ledger rows only in Iceberg</small></div>
+              <div className="stat"><b>{num(rate, 1)}</b><small>{t.cdcRate}</small></div>
+              <div className="stat"><b>{stats ? num(stats.pix_ledger.iceberg_only) : '–'}</b><small>{t.icebergOnly}</small></div>
             </div>
           </section>
 
@@ -341,7 +343,7 @@ export function App() {
 
         <div className="recfoot">
           <section className="panel cdc">
-            <div className="ph">CDC events · postgres_cdc → pix_ledger / med_events · read back through Redpanda SQL<span className="sp" /><span className="chip">3 pipelines</span></div>
+            <div className="ph">{t.cdcHeader}<span className="sp" /><span className="chip">{t.pipelines}</span></div>
             <Ticker events={tickerRows} isStory={isStory} />
           </section>
           <Scoreboard contested={kase?.contested ?? 0} blocked={blocked} recovered={recovered}
@@ -352,47 +354,43 @@ export function App() {
 
       <div id="view-arch" className={(view === 'arch' ? '' : 'hidden-view') + (cdcOpen ? '' : ' cdc-off')}>
         <section className="panel archmain">
-          <div className="ph">Architecture · live<span className="sp" /><span className="chip">same events as the Recovery view</span></div>
+          <div className="ph">{t.archLive}<span className="sp" /><span className="chip">{t.sameEvents}</span></div>
           <FlowDiagram big hot={S.hot} writeBack={!!S.wb} retention={retention} />
           <div className="flowstats" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>
-            <div className="stat"><b>{rate.toFixed(1)}</b><small>CDC events / s</small></div>
-            <div className="stat"><b>{stats ? stats.pix_ledger.iceberg_only.toLocaleString('en-US') : '–'}</b><small>ledger rows only in Iceberg (older than retention)</small></div>
-            <div className="stat"><b>{stats ? stats.pix_ledger.total.toLocaleString('en-US') : '–'}</b><small>ledger rows, live + Iceberg</small></div>
-            <div className="stat"><b>{retention}</b><small>topic retention · 60 s Iceberg lag target</small></div>
+            <div className="stat"><b>{num(rate, 1)}</b><small>{t.cdcRate}</small></div>
+            <div className="stat"><b>{stats ? num(stats.pix_ledger.iceberg_only) : '–'}</b><small>{t.icebergOnlyLong}</small></div>
+            <div className="stat"><b>{stats ? num(stats.pix_ledger.total) : '–'}</b><small>{t.ledgerTotal}</small></div>
+            <div className="stat"><b>{retention}</b><small>{t.retention}</small></div>
           </div>
         </section>
         <section className="panel">
-          <div className="ph">Components</div>
+          <div className="ph">{t.components}</div>
           <div className="comps">
-            {COMPONENTS.map(c => (
-              <div key={c.title} className={'comp' + (c.ids.some(i => S.hot.includes(i)) ? ' hot' : '')}>
-                <h4><i style={{ background: c.color }} />{c.title}</h4>
-                <ul>{c.items.map((it, i) => <li key={i}>{it}</li>)}</ul>
+            {COMPONENTS.map((c, k) => (
+              <div key={k} className={'comp' + (c.ids.some(i => S.hot.includes(i)) ? ' hot' : '')}>
+                <h4><i style={{ background: c.color }} />{t.comps[k].title}</h4>
+                <ul>{t.comps[k].items.map((it, i) => <li key={i}>{it}</li>)}</ul>
               </div>
             ))}
           </div>
         </section>
         <section className="panel cdc">
-          <div className="ph">CDC events</div>
+          <div className="ph">{t.cdcEvents}</div>
           <Ticker events={tickerRows} isStory={isStory} />
         </section>
       </div>
 
-      {!connected && <div className="offline">Lost the event stream to the API; reconnecting…</div>}
+      {!connected && <div className="offline">{t.offline}</div>}
     </>
   )
 }
 
+// The architecture tab's component cards; their titles and bullets are in i18n.tsx (t.comps).
 const COMPONENTS = [
-  { title: 'Bank ledgers · Postgres ×3', color: 'var(--aurora)', ids: ['pg_aurora', 'pg_vento', 'pg_cerrado'],
-    items: [<><code>ledger_entries</code>, <code>funds_recoveries</code>, <code>infraction_reports</code></>, 'Logical replication on; apps untouched'] },
-  { title: 'Redpanda Connect · 3 pipelines', color: 'var(--ni)', ids: ['cn_aurora', 'cn_vento', 'cn_cerrado'],
-    items: [<><code>postgres_cdc</code> → flatten (Bloblang)</>, <>enrich: <code>sql_select</code> + cache (account age, KYC)</>, <>route by table → <code>schema_registry_encode</code></>] },
-  { title: 'Topics · Iceberg-enabled', color: '#f472b6', ids: ['t_ledger', 't_med'],
-    items: [<><code>pix_ledger</code> keyed by E2E ID</>, <><code>med_events</code> keyed by recovery ID</>, 'Short retention: history only lives in Iceberg'] },
-  { title: 'Iceberg tables', color: 'var(--ice)', ids: ['ice'], items: ['Parquet in S3, AWS Glue REST catalog', '90 days of Pix + past MED cases'] },
-  { title: 'Redpanda SQL', color: '#f472b6', ids: ['sql'],
-    items: [<>One <code>SELECT</code> spans live topic + Iceberg</>, 'Postgres wire; read-only; no recursive CTEs → one query per hop'] },
-  { title: 'Recovery console', color: 'var(--refund)', ids: ['ui'],
-    items: ['FastAPI + React; plays DICT/GRAF', 'Writes NIs, blocks, refunds to bank Postgres → back via CDC'] },
+  { color: 'var(--aurora)', ids: ['pg_aurora', 'pg_vento', 'pg_cerrado'] },
+  { color: 'var(--ni)', ids: ['cn_aurora', 'cn_vento', 'cn_cerrado'] },
+  { color: '#f472b6', ids: ['t_ledger', 't_med'] },
+  { color: 'var(--ice)', ids: ['ice'] },
+  { color: '#f472b6', ids: ['sql'] },
+  { color: 'var(--refund)', ids: ['ui'] },
 ]

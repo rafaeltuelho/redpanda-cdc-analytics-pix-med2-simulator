@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { bankByIspb, brl, hhmmss, shortE2e } from '../banks'
+import { useI18n, type Dict } from '../i18n'
 import type { CdcEvent, QueryRecord, TraceParams } from '../types'
 
 /** Copies a statement, with its parameters filled in and a closing semicolon, ready for psql. */
 function CopySql({ sql }: { sql: string }) {
+  const { t } = useI18n()
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const copy = async () => {
     const text = sql.trimEnd().endsWith(';') ? sql : sql.trimEnd() + ';'
@@ -18,23 +20,25 @@ function CopySql({ sql }: { sql: string }) {
     setTimeout(() => setState('idle'), 1500)
   }
   return (
-    <button className={'copy' + (state === 'copied' ? ' done' : '')} title="Copy this statement to run it yourself" onClick={copy}>
-      {state === 'copied' ? 'copied' : state === 'failed' ? 'copy failed' : 'copy'}
+    <button className={'copy' + (state === 'copied' ? ' done' : '')} title={t.copyTitle} onClick={copy}>
+      {state === 'copied' ? t.copied : state === 'failed' ? t.copyFailed : t.copy}
     </button>
   )
 }
 
-export function cdcDetail(e: CdcEvent): string {
+export function cdcDetail(e: CdcEvent, t: Dict): string {
+  const f = t.cdcFields
   if (e.table === 'ledger_entries') {
     const what = e.entry_type === 'PIX' ? shortE2e(e.end_to_end_id) : e.entry_type
     return `${e.direction} ${brl(e.amount_cents ?? 0)} ${e.account_id} ${what}${e.recovery_id ? ' ' + e.recovery_id : ''}`
   }
   if (e.table === 'funds_recoveries')
-    return `${e.recovery_id} ${e.status} contested=${brl(e.contested_cents ?? 0)} recovered=${brl(e.recovered_cents ?? 0)}`
-  return `${e.ni_id} ${e.account_id} ${e.status} amount=${brl(e.infraction_amount_cents ?? 0)} blocked=${brl(e.blocked_cents ?? 0)}`
+    return `${e.recovery_id} ${e.status} ${f.contested}=${brl(e.contested_cents ?? 0)} ${f.recovered}=${brl(e.recovered_cents ?? 0)}`
+  return `${e.ni_id} ${e.account_id} ${e.status} ${f.amount}=${brl(e.infraction_amount_cents ?? 0)} ${f.blocked}=${brl(e.blocked_cents ?? 0)}`
 }
 
 export function Ticker({ events, isStory }: { events: CdcEvent[]; isStory: (e: CdcEvent) => boolean }) {
+  const { t } = useI18n()
   return (
     <div className="ticker">
       {events.map(e => {
@@ -46,11 +50,11 @@ export function Ticker({ events, isStory }: { events: CdcEvent[]; isStory: (e: C
             <span className="b" style={{ color: b.hex }}>{b.code}</span>
             <span className={'op-' + (op === 'READ' ? 'INSERT' : op)}>{op}</span>
             <span>{e.table}</span>
-            <span style={{ color: 'var(--muted)', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{cdcDetail(e)}</span>
+            <span style={{ color: 'var(--muted)', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{cdcDetail(e, t)}</span>
           </div>
         )
       })}
-      {!events.length && <div className="empty">Waiting for CDC records… (start background traffic in the header)</div>}
+      {!events.length && <div className="empty">{t.waitingCdc}</div>}
     </div>
   )
 }
@@ -86,22 +90,23 @@ interface ScoreProps {
 }
 
 export function Scoreboard(p: ScoreProps) {
+  const { t } = useI18n()
   const blocked = useCountUp(p.blocked), recovered = useCountUp(p.recovered)
   const pct = p.contested ? (recovered / p.contested) * 100 : 0
   return (
     <section className="panel">
-      <div className="ph">Recovery scoreboard<span className="sp" />
+      <div className="ph">{t.scoreboard}<span className="sp" />
         <span className={'timer' + (p.analysisOn ? ' on' : '')}>Análise ≤ 7 d</span>
         <span className={'timer' + (p.refundOn ? ' on' : '')}>Devolução ≤ 72 h</span>
         <span className="chip">{p.status || '–'}</span></div>
       <div className="score">
-        <div className="kpi"><small>Contested</small><b>{brl(p.contested)}</b></div>
-        <div className="kpi blk"><small>Blocked</small><b>{brl(blocked)}</b></div>
-        <div className="kpi rec"><small>Recovered</small><b>{brl(recovered)}</b></div>
+        <div className="kpi"><small>{t.contested}</small><b>{brl(p.contested)}</b></div>
+        <div className="kpi blk"><small>{t.blocked}</small><b>{brl(blocked)}</b></div>
+        <div className="kpi rec"><small>{t.recovered}</small><b>{brl(recovered)}</b></div>
       </div>
       <div className="bar">
         <div className="track"><div className="fill" style={{ width: pct + '%' }} /></div>
-        {p.med1Pct !== null && <div className="mk" style={{ left: p.med1Pct + '%' }}>MED 1.0 here: {Math.round(p.med1Pct)}%</div>}
+        {p.med1Pct !== null && <div className="mk" style={{ left: p.med1Pct + '%' }}>{t.med1Here(Math.round(p.med1Pct))}</div>}
         <span className="pct">{Math.round(pct)}%</span>
       </div>
     </section>
@@ -125,6 +130,7 @@ interface SqlProps {
 }
 
 export function SqlDrawer(p: SqlProps) {
+  const { t, et } = useI18n()
   const field = (label: string, value: number, unit: string, set: (n: number) => void) => (
     <label className="param"><small>{label}</small>
       <span style={{ display: 'flex', gap: 4, alignItems: 'baseline' }}>
@@ -136,30 +142,30 @@ export function SqlDrawer(p: SqlProps) {
   const P = p.params
   return (
     <section className={'panel drawer right' + (p.open ? ' open' : '')}>
-      <div className="ph">Redpanda SQL · query inspector<span className="chip">INTERACTIVE</span><button className="x" onClick={p.onClose}>✕</button></div>
+      <div className="ph">{t.inspector}<span className="chip">{t.interactive}</span><button className="x" onClick={p.onClose}>✕</button></div>
       <div className="params">
         {field('MinTransactionAmount', P.min_transaction_amount / 100, 'R$', n => p.setParams({ ...P, min_transaction_amount: n * 100 }))}
         {field('MaxTransactions', P.max_transactions, '', n => p.setParams({ ...P, max_transactions: n }))}
         {field('HopWindow', P.hop_window_s / 3600, 'h', n => p.setParams({ ...P, hop_window_s: n * 3600 }))}
         {field('MaxHops', P.max_hops, '', n => p.setParams({ ...P, max_hops: n }))}
-        {p.canRerun && <button className="rerun" onClick={p.onRerun}>Re-run trace with these parameters</button>}
+        {p.canRerun && <button className="rerun" onClick={p.onRerun}>{t.rerun}</button>}
       </div>
       <div id="queries">
         {p.queries.length ? [...p.queries].reverse().slice(0, 80).map(q => (
           <div className="q" key={q.seq}>
-            <div className="qh"><b>{q.title}</b><span className="sp" />
-              <span className="chip ms">{Math.round(q.ms)} ms</span><span className="chip">{q.rows} rows</span>
+            <div className="qh"><b>{et(q.title)}</b><span className="sp" />
+              <span className="chip ms">{Math.round(q.ms)} ms</span><span className="chip">{t.rows(q.rows)}</span>
               <CopySql sql={q.sql} /></div>
             <pre dangerouslySetInnerHTML={{ __html: hl(q.sql) }} />
             {q.error && <div className="qerr">{q.error}</div>}
             <div className="qm">
               {q.stage && <span className="chip stage">{q.stage}</span>}
-              {/pix_ledger/.test(q.sql) && <span className="chip ice">pix_ledger · live topic + Iceberg</span>}
-              {/med_events/.test(q.sql) && <span className="chip ice">med_events · live topic + Iceberg</span>}
+              {/pix_ledger/.test(q.sql) && <span className="chip ice">{t.liveIceberg('pix_ledger')}</span>}
+              {/med_events/.test(q.sql) && <span className="chip ice">{t.liveIceberg('med_events')}</span>}
               <span className="chip">#{q.seq} · {hhmmss(q.at)}</span>
             </div>
           </div>
-        )) : <div className="empty">Queries the recovery engine runs appear here.</div>}
+        )) : <div className="empty">{t.queriesEmpty}</div>}
       </div>
     </section>
   )
