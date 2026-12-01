@@ -4,6 +4,26 @@ import { useEffect, useRef, useState } from 'react'
 import { bankByIspb, brl, hhmmss, shortE2e } from '../banks'
 import type { CdcEvent, QueryRecord, TraceParams } from '../types'
 
+/** Copies a statement, with its parameters filled in and a closing semicolon, ready for psql. */
+function CopySql({ sql }: { sql: string }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const copy = async () => {
+    const text = sql.trimEnd().endsWith(';') ? sql : sql.trimEnd() + ';'
+    try {
+      await navigator.clipboard.writeText(text)
+      setState('copied')
+    } catch {
+      setState('failed')
+    }
+    setTimeout(() => setState('idle'), 1500)
+  }
+  return (
+    <button className={'copy' + (state === 'copied' ? ' done' : '')} title="Copy this statement to run it yourself" onClick={copy}>
+      {state === 'copied' ? 'copied' : state === 'failed' ? 'copy failed' : 'copy'}
+    </button>
+  )
+}
+
 export function cdcDetail(e: CdcEvent): string {
   if (e.table === 'ledger_entries') {
     const what = e.entry_type === 'PIX' ? shortE2e(e.end_to_end_id) : e.entry_type
@@ -128,7 +148,8 @@ export function SqlDrawer(p: SqlProps) {
         {p.queries.length ? [...p.queries].reverse().slice(0, 80).map(q => (
           <div className="q" key={q.seq}>
             <div className="qh"><b>{q.title}</b><span className="sp" />
-              <span className="chip ms">{Math.round(q.ms)} ms</span><span className="chip">{q.rows} rows</span></div>
+              <span className="chip ms">{Math.round(q.ms)} ms</span><span className="chip">{q.rows} rows</span>
+              <CopySql sql={q.sql} /></div>
             <pre dangerouslySetInnerHTML={{ __html: hl(q.sql) }} />
             {q.error && <div className="qerr">{q.error}</div>}
             <div className="qm">

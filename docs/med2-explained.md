@@ -81,7 +81,7 @@ The victim pays a fake seller, and the money spreads across the mules within min
 | 5 | M2 → M4 | R$2,500 | 91 s | 22.75 s |
 | 6 | M4 cash-out | R$1,000 | 78 s | 19.5 s |
 
-`--speed` divides the gaps: speed 4 plays the chain in about 65 s, and `make scam` (speed 10) in about 26 s. Before the chain, the simulator resets the mules to their starting balances (M1 R$200, the others R$0), so every run gives the same numbers.
+`--speed` divides the gaps: speed 4 plays the chain in about 65 s, and `make scam` (speed 10) in about 26 s. Before the chain, the simulator resets the mules to their starting balances (M1 R$200, the others R$0) and Ana to R$12,480, so every run gives the same numbers.
 
 Each transfer writes a DEBIT leg at the payer's bank and a CREDIT leg at the receiver's bank, and CDC brings both into `pix_ledger` seconds later.
 

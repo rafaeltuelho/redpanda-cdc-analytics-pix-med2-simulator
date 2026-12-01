@@ -34,7 +34,14 @@ def main() -> None:
 
     if args.cmd == "serve":
         import uvicorn
-        uvicorn.run("med2.api:app", host=args.host, port=args.port)
+        from . import api
+
+        class Server(uvicorn.Server):
+            def handle_exit(self, sig, frame):
+                api.shutting_down.set()   # the console's event streams never close by themselves
+                super().handle_exit(sig, frame)
+
+        Server(uvicorn.Config(api.app, host=args.host, port=args.port, timeout_graceful_shutdown=3)).run()
         return
 
     engine = Engine()

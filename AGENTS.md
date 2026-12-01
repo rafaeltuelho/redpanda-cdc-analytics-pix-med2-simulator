@@ -19,6 +19,7 @@ A Redpanda demo of Pix MED 2.0 (*Mecanismo Especial de Devolução*) funds recov
 | [README.md](README.md) | How to run each milestone, what was verified, BYOC setup and teardown |
 | [docs/engine-walkthrough.md](docs/engine-walkthrough.md) | Running one recovery stage by stage through the API, with the SQL to inspect each step. Keep it in sync when the engine's API or output changes |
 | [docs/recursive-trace.md](docs/recursive-trace.md) | Why the trace runs one query per hop: the `WITH RECURSIVE` test, and the one-statement trace it would allow, with what that version would still miss |
+| [docs/demo-walkthrough.md](docs/demo-walkthrough.md) | The presenter's rehearsal script for the web console: setup, each step's actions and talking points, and the Redpanda SQL queries that bridge the topic and Iceberg. Keep it in sync when the console's steps or the scam's numbers change |
 | [docs/med2-explained.md](docs/med2-explained.md) | The story scene by scene, in the walkthrough's order, as source for an animation: real-life Pix, taint, the trace hops, the scores and the numbers. Keep its numbers in sync with the design |
 | [ideas/03-br-pix-med2.md](ideas/03-br-pix-med2.md) | The original scenario notes |
 | [ideas/MED_2-0_Circuito_Pix-Dia_1.pdf](ideas/MED_2-0_Circuito_Pix-Dia_1.pdf) | The Banco Central do Brasil (BCB) MED 2.0 deck the rules come from |

@@ -17,6 +17,7 @@ interface PhoneProps {
   recovered: number
   refunds: NI[]
   closed: boolean
+  onReport?: () => void   // set once the scam has finished: the victim reports it from her app
 }
 
 const VSTEPS = ['Recovery opened', 'Tracing the money', 'Blocking funds', 'Banks analysing (≤ 7 d)', 'Refunds']
@@ -57,7 +58,8 @@ export function Phone(p: PhoneProps) {
               <div style={{ color: 'var(--muted)', fontSize: 11, marginTop: 4 }}>to Loja EletroTop · {BANKS.vento.name}<br />{shortE2e(p.root.e2e)} · {p.root.at}</div></div>
           : <div className="card2" style={{ textAlign: 'center', color: 'var(--muted)' }}>Sending Pix…</div>}
         <div className="card2" style={{ fontSize: 11, color: 'var(--muted)' }}>Minutes later · the seller stopped replying. Website offline.</div>
-        <div className="bigbtn">Report a scam (MED)</div>
+        <button className="bigbtn" disabled={!p.onReport} onClick={p.onReport}
+          title={p.onReport ? 'Report the scam and open a funds recovery' : 'Wait for the scam to finish'}>Report a scam (MED)</button>
       </>
       break
     case 'report':

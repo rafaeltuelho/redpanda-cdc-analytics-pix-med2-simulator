@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import Body, FastAPI, HTTPException, Request
@@ -45,6 +46,7 @@ bus = Bus()
 story = Story(engine, bus)
 ticker = Ticker(engine.s, bus, retention_s=engine.s.retention_ms // 1000)
 stream_queries(engine, bus)
+shutting_down = threading.Event()   # set by `med2 serve` on Ctrl+C, so open event streams end
 
 
 @asynccontextmanager
@@ -189,11 +191,19 @@ async def stream(request: Request, since: int | None = None):
     async def events():
         nonlocal seq
         yield "retry: 2000\n\n"
-        while not await request.is_disconnected():
-            batch = await asyncio.to_thread(bus.since, seq, 10)
+        idle = 0.0
+        # Poll the bus without blocking a thread: a thread parked in a wait keeps the server
+        # from shutting down on Ctrl+C while a browser holds the stream open.
+        while not shutting_down.is_set() and not await request.is_disconnected():
+            batch = bus.since(seq, 0)
             if not batch:
-                yield ": keep-alive\n\n"
+                await asyncio.sleep(0.2)
+                idle += 0.2
+                if idle >= 10:
+                    idle = 0.0
+                    yield ": keep-alive\n\n"
                 continue
+            idle = 0.0
             for e in batch:
                 seq = e["seq"]
                 yield f"id: {seq}\nevent: {e['type']}\ndata: {json.dumps(jsonable_encoder(e['data']))}\n\n"

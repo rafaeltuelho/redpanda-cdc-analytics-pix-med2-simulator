@@ -262,7 +262,7 @@ Result: blocked R$250 + R$500 + R$1,500 + R$1,500 = **R$3,750 recovered**. Lost:
 
 Refund order: M1 first (root receiver), then by priority, each capped at what's still owed.
 
-The engine reproduces these numbers on the BYOC cluster (milestone 3): R$3,750 recovered (75%) against R$250 for MED 1.0, and R$1,750 (35%) when Cerrado rejects M2's NI. `make scam` first resets the mules to these starting balances (M1 R$200, the others R$0), because an earlier run's refunds and blocks move money. Repeated runs also find the earlier runs' NIs as prior MED marks, which raises the risk of M1, M3 and M4 and can change the NI order, but not the amounts.
+The engine reproduces these numbers on the BYOC cluster (milestone 3): R$3,750 recovered (75%) against R$250 for MED 1.0, and R$1,750 (35%) when Cerrado rejects M2's NI. `make scam` first resets the mules to these starting balances (M1 R$200, the others R$0), and Ana to the mockup's R$12,480 with a transfer from her employer, because an earlier run's payment, refunds and blocks move money. Repeated runs also find the earlier runs' NIs as prior MED marks, which raises the risk of M1, M3 and M4 and can change the NI order, but not the amounts.
 
 ### 5.3 The bumps, each with a demo moment
 
@@ -283,15 +283,15 @@ Dark operations-console look, presenter-friendly, two tabs. See the mockup (keys
 - **Header:** recovery ID, stage tracker (Instauração → Conclusão), Recovery / Architecture tabs, Flow and SQL drawer toggles, step controls.
 - **Money trail (the hero):** three swimlanes, one per institution. Accounts as nodes, transfers as edges. Red = tainted, dashed = in flight, dotted grey = not prioritized, cyan = blocked (confirmed via CDC), green = refunded. History badges on nodes. A "last query" chip (title and latency) keeps SQL visible when the drawer is closed; click it to open the drawer.
 - **Participants column (left):** switches automatically with the story, or by hand.
-  - *Victim · Aurora app:* phone screen. Home → Pix sent → report the scam → recovery tracker (blocked so far) → incoming MED refunds.
+  - *Victim · Aurora app:* phone screen. Home → Pix sent → report the scam → recovery tracker (blocked so far) → incoming MED refunds. In the live console, the app's **Report a scam (MED)** button opens the recovery once the scam has played.
   - *Bank analysts:* MED back-office for each bank, with its NI inbox (RECEIVED → BLOCKED → AGREED / DISAGREED → REFUNDED). During Análise, Cerrado's NI has a "Reject instead" button that re-runs the step and shows the connected-branch rule.
-- **Drawers (toggle):** left = compact data flow with live particles; right = Redpanda SQL query inspector with the trace parameters and every statement, latency, rows and live/Iceberg source.
-- **Bottom:** CDC event ticker, scoreboard (contested, blocked, recovered, MED 1.0 marker, analysis and refund timers).
+- **Drawers (toggle):** left = compact data flow with live particles; right = Redpanda SQL query inspector with the trace parameters and every statement, latency, rows and live/Iceberg source. Each statement has a copy button, with its parameters filled in, so the presenter can run it in psql.
+- **Bottom:** CDC event ticker (hidden until the presenter toggles it with the **CDC** button or `C`), scoreboard (contested, blocked, recovered, MED 1.0 marker, analysis and refund timers).
 
 **Architecture tab** (the platform explanation)
 - Full-screen live diagram: three bank Postgres → three Connect pipelines (cdc → enrich → route) → `pix_ledger` / `med_events` → Iceberg (Amazon S3, Simple Storage Service; AWS Glue) and Redpanda SQL → console, with the write-back path (NIs, blocks, refunds) drawn back to the banks.
 - Same events as the Recovery tab, so the presenter can switch mid-story and the particles match.
-- Component cards on the right highlight in sync with the active stage; CDC ticker below.
+- Component cards on the right highlight in sync with the active stage; CDC ticker below when it's toggled on.
 
 **Story steps for the presenter**
 1. A normal day: background Pix traffic, 90 days in Iceberg.

@@ -58,6 +58,7 @@ export function App() {
   const [pview, setPview] = useState<PView>('victim')
   const [flowOpen, setFlowOpen] = useState(false)
   const [sqlOpen, setSqlOpen] = useState(false)
+  const [cdcOpen, setCdcOpen] = useState(false)   // the CDC ticker, hidden until the presenter asks for it
   const [traffic, setTraffic] = useState(false)
   const [scam, setScam] = useState<ScamState | null>(null)
   const [kase, setCase] = useState<Case | null>(null)
@@ -91,7 +92,7 @@ export function App() {
     return openStream({
       open: setConnected,
       cdc: e => {
-        setTicker(t => [e, ...t].slice(0, 60))
+        setTicker(t => [e, ...t].slice(0, 300))
         stamps.current.push(performance.now())
         cdcBus.emit(e)
         if (e.table === 'infraction_reports' || e.entry_type === 'MED_REFUND') writeBackBus.emit(bankByIspb(e.ispb).code)
@@ -230,6 +231,7 @@ export function App() {
       if (k === 'ArrowRight' || k === ' ') { e.preventDefault(); nextRef.current() }
       else if (k === 'f') setFlowOpen(o => !o)
       else if (k === 'q') setSqlOpen(o => !o)
+      else if (k === 'c') setCdcOpen(o => !o)
       else if (k === 'a') setView(v => (v === 'arch' ? 'rec' : 'arch'))
     }
     addEventListener('keydown', onKey)
@@ -247,9 +249,12 @@ export function App() {
   const closed = kase?.status === 'CLOSED' && reveal.refunds === Infinity
   const storyAccounts = useMemo(() => new Set([...graph.nodes.keys()]), [graph])
   const isStory = (e: CdcEvent) => e.topic === 'med_events' || storyAccounts.has(e.account_id ?? '')
-  // The case's own records stay longer than background traffic: at most 5 noise rows.
+  // The ticker scrolls and keeps everything. For 20 s after one of the case's own records
+  // arrives, at most 5 background rows go above it, so it stays in view while the story moves.
+  const newestStory = ticker.findIndex(isStory)
+  const holdStory = newestStory >= 0 && Date.now() - Date.parse(ticker[newestStory].ts) < 20_000
   let noiseRows = 0
-  const tickerRows = ticker.filter(e => isStory(e) || noiseRows++ < 5).slice(0, 14)
+  const tickerRows = ticker.filter((_e, i) => !holdStory || i >= newestStory || noiseRows++ < 5).slice(0, 200)
   const S = STEPS[step]
   const activeStages = step === 6 && closed ? [6] : S.stages
   const lastQuery = queries[queries.length - 1] ?? null
@@ -284,6 +289,7 @@ export function App() {
           <button className={flowOpen ? 'on' : ''} style={{ visibility: view === 'rec' ? 'visible' : 'hidden' }} title="Data flow drawer (F)" onClick={() => setFlowOpen(o => !o)}>Flow</button>
           <button className={sqlOpen ? 'on' : ''} style={{ visibility: view === 'rec' ? 'visible' : 'hidden' }} title="SQL inspector drawer (Q)" onClick={() => setSqlOpen(o => !o)}>
             SQL <span className="chip" style={{ padding: '0 5px' }}>{queries.length}</span></button>
+          <button className={cdcOpen ? 'on' : ''} title="CDC event ticker (C)" aria-pressed={cdcOpen} onClick={() => setCdcOpen(o => !o)}>CDC</button>
           <button disabled={!!busy || step === 0} onClick={newRun} title="Forget this recovery and play a new scam">New run</button>
           <button className="primary" disabled={!canNext || (step === 6)} onClick={next}>
             {step === 5 && !decided ? 'Send decisions ▶' : 'Next ▶'}</button>
@@ -299,7 +305,7 @@ export function App() {
         <div className="dots">{STEPS.map((s, i) => <i key={s.t} title={s.t} className={i <= step ? 'on' : ''} />)}</div>
       </div>
 
-      <div id="view-rec" className={view === 'rec' ? '' : 'hidden-view'}>
+      <div id="view-rec" className={(view === 'rec' ? '' : 'hidden-view') + (cdcOpen ? '' : ' cdc-off')}>
         <div className="recmain">
           <section className="panel pcol">
             <div className="seg">
@@ -310,7 +316,8 @@ export function App() {
               {pview === 'victim'
                 ? <Phone state={phoneState} victim={victim} root={scam?.lines[0]} kase={kase} vstage={vstage}
                     hops={kase?.trace ? (reveal.hop === Infinity ? kase.trace.rounds : Math.max(0, reveal.hop)) : 0}
-                    blocked={blocked} recovered={recovered} refunds={refunds} closed={closed} />
+                    blocked={blocked} recovered={recovered} refunds={refunds} closed={closed}
+                    onReport={step === 1 && canNext ? next : undefined} />
                 : <Analysts kase={kase} shown={shownNis} deciding={step === 5 && !decided} rejects={rejects} busy={!!busy}
                     onToggle={(a, r) => setRejects(s => { const n = new Set(s); if (r) n.add(a); else n.delete(a); return n })}
                     onSend={sendDecisions} />}
@@ -333,7 +340,7 @@ export function App() {
         </div>
 
         <div className="recfoot">
-          <section className="panel">
+          <section className="panel cdc">
             <div className="ph">CDC events · postgres_cdc → pix_ledger / med_events · read back through Redpanda SQL<span className="sp" /><span className="chip">3 pipelines</span></div>
             <Ticker events={tickerRows} isStory={isStory} />
           </section>
@@ -343,7 +350,7 @@ export function App() {
         </div>
       </div>
 
-      <div id="view-arch" className={view === 'arch' ? '' : 'hidden-view'}>
+      <div id="view-arch" className={(view === 'arch' ? '' : 'hidden-view') + (cdcOpen ? '' : ' cdc-off')}>
         <section className="panel archmain">
           <div className="ph">Architecture · live<span className="sp" /><span className="chip">same events as the Recovery view</span></div>
           <FlowDiagram big hot={S.hot} writeBack={!!S.wb} retention={retention} />
@@ -365,7 +372,7 @@ export function App() {
             ))}
           </div>
         </section>
-        <section className="panel">
+        <section className="panel cdc">
           <div className="ph">CDC events</div>
           <Ticker events={tickerRows} isStory={isStory} />
         </section>

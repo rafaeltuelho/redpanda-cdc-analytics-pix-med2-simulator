@@ -100,11 +100,15 @@ class Story:
 
     def _stop_traffic(self) -> None:
         if self.traffic_on:
-            self.traffic.send_signal(signal.SIGINT)   # the simulator stops cleanly on Ctrl+C
+            # Signal the whole process group: `uv run` doesn't pass SIGINT on to the simulator,
+            # so signalling uv alone leaves the simulator running with no parent.
+            pgid = self.traffic.pid      # start_new_session makes uv the group leader
+            os.killpg(pgid, signal.SIGINT)   # the simulator stops cleanly on Ctrl+C
             try:
                 self.traffic.wait(5)
             except subprocess.TimeoutExpired:
-                self.traffic.kill()
+                os.killpg(pgid, signal.SIGKILL)
+                self.traffic.wait()
         self.traffic = None
 
     def start_scam(self, speed: float = 10.0) -> dict:

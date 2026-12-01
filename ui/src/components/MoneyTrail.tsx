@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 import { cdcBus } from '../api'
-import { brl, bankByIspb } from '../banks'
+import { brl, bankByAccount, bankByIspb } from '../banks'
 import { NODE_H, NODE_W, VIEW_W, particle, refundPath, type GEdge, type GNode, type Graph } from '../graph'
 import type { Case, NI, QueryRecord, Score } from '../types'
 
@@ -143,17 +143,26 @@ export function MoneyTrail({ graph, kase, reveal, decided, lastQuery, hopLabel, 
     if (p) particle(layer.current, p, '#4ade80', 900, 4)
   }, [reveal.refunds]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Background traffic: each real CDC ledger record draws a faint arc inside its bank's lane.
+  // Background traffic: each real CDC debit leg draws a faint arc from the payer's lane to the
+  // payee's, so a Pix between banks crosses lanes and a book transfer stays inside one.
   const dots = useMemo(() => graph.lanes.flatMap(l => Array.from({ length: 11 }, (_, i) => ({
     bank: l.bank.code, x: 30 + ((i * 83 + l.y0 * 7) % 900), y: l.y0 + 34 + ((i * 37 + l.y0) % Math.max(20, l.y1 - l.y0 - 44)),
   }))), [graph.lanes])
   useEffect(() => cdcBus.on(e => {
-    if (e.topic !== 'pix_ledger' || !noise.current || !layer.current || document.hidden) return
-    const mine = dots.filter(d => d.bank === bankByIspb(e.ispb).code)
-    const a = mine[Math.floor(Math.random() * mine.length)], b = mine[Math.floor(Math.random() * mine.length)]
-    if (!a || a === b) return
+    if (e.topic !== 'pix_ledger' || e.direction !== 'DEBIT' || !noise.current || !layer.current || document.hidden) return
+    const pick = (code: string) => {
+      const ds = dots.filter(d => d.bank === code)
+      return ds[Math.floor(Math.random() * ds.length)]
+    }
+    const a = pick(bankByIspb(e.ispb).code)
+    const b = pick(e.counterparty_acct ? bankByAccount(e.counterparty_acct).code : bankByIspb(e.ispb).code)
+    if (!a || !b || a === b) return
     const p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-    p.setAttribute('d', `M${a.x},${a.y} Q${(a.x + b.x) / 2},${Math.min(a.y, b.y) - 30} ${b.x},${b.y}`)
+    // Inside one lane the arc bows upward; across lanes it bows sideways.
+    const sameLane = a.bank === b.bank
+    const cx = (a.x + b.x) / 2 + (sameLane ? 0 : 60)
+    const cy = sameLane ? Math.min(a.y, b.y) - 30 : (a.y + b.y) / 2
+    p.setAttribute('d', `M${a.x},${a.y} Q${cx},${cy} ${b.x},${b.y}`)
     p.setAttribute('class', 'nline')
     noise.current.appendChild(p)
     particle(layer.current, p, '#6b7a99', 900, 2).then(() => p.remove())

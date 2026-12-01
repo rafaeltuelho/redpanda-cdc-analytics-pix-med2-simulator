@@ -7,7 +7,7 @@
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.4 Inter,system-ui,sans-serif}
-#root{display:grid;grid-template-rows:auto auto 1fr;grid-template-columns:minmax(0,1fr);height:100vh;overflow:hidden}
+#root{display:grid;grid-template-rows:auto auto 1fr;grid-template-columns:minmax(0,1fr);height:100vh;overflow:hidden;overflow:clip}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;min-height:0;position:relative}
 .ph{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .ph .sp{flex:1}
@@ -106,6 +106,9 @@ svg.flow{width:100%;height:100%;display:block}
 .pill.red{background:#3a1520;color:#fecdd3}.pill.cy{background:#0f2f38;color:#a5f3fc}.pill.gr{background:#11321f;color:#bbf7d0}
 .bigbtn{background:var(--taint);color:#fff;border:0;border-radius:10px;padding:9px;font-weight:700;text-align:center;font-size:12px}
 .bigbtn.ok{background:var(--refund);color:#05210f}
+button.bigbtn{width:100%;font-family:inherit;cursor:pointer;transition:filter .2s,opacity .2s}
+button.bigbtn:hover:not(:disabled){filter:brightness(1.15)}
+button.bigbtn:disabled{opacity:.45;cursor:default}
 .steps2{display:flex;flex-direction:column;gap:6px;font-size:11px}
 .steps2 div{display:flex;gap:7px;align-items:center;color:var(--dim)}
 .steps2 div.d{color:var(--muted)}.steps2 div.a{color:var(--text);font-weight:600}
@@ -191,7 +194,7 @@ svg.flow{width:100%;height:100%;display:block}
 .empty{color:var(--dim);text-align:center;padding:30px 10px;font-size:12px}
 
 /* ticker + score */
-.ticker{flex:1;overflow:hidden;font:11px/1 var(--mono)}
+.ticker{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line2) transparent;font:11px/1 var(--mono)}
 .tr{display:grid;grid-template-columns:64px 66px 56px 132px 1fr;gap:8px;padding:5px 12px;border-bottom:1px solid #141c2b;align-items:center;animation:pop .3s}
 .tr.noise{opacity:.42}
 .tr .b{font-weight:600}
@@ -253,3 +256,15 @@ header{min-width:0}
 @media (max-width:1600px){header{gap:10px}.brand small{display:none}.stage{padding:4px 6px}}
 .row span:last-child{white-space:nowrap}
 button.chip{background:none;font:500 10.5px var(--mono);padding:3px 8px;border-radius:999px}
+
+/* CDC ticker: hidden by default, toggled with the CDC button or C */
+.cdc-off .panel.cdc{display:none}
+#view-rec.cdc-off .recfoot{grid-template-columns:minmax(0,1fr)}
+#view-rec.cdc-off{grid-template-rows:1fr auto}
+#view-arch.cdc-off{grid-template-rows:1fr}
+#view-arch.cdc-off .archmain{grid-row:auto}
+
+/* Copy button on each SQL card */
+.q .copy{font:10px var(--mono);padding:2px 7px;border-radius:6px;border:1px solid var(--line2);background:transparent;color:var(--muted);cursor:pointer}
+.q .copy:hover{color:var(--text);border-color:var(--muted)}
+.q .copy.done{color:var(--refund);border-color:var(--refund)}

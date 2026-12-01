@@ -333,15 +333,17 @@ SCAM_CHAIN = [
 
 
 # Balances the mules start the scam with (design section 5.2): M1 has R$ 200, the others nothing.
-STAGE_BALANCES = {M1: cents(200), M2: 0, M3: 0, M4: 0}
+# Ana starts on the mockup's balance; the mules on the design's (§5.2).
+STAGE_BALANCES = {VICTIM: cents(12480), M1: cents(200), M2: 0, M3: 0, M4: 0}
 
 
 def set_stage(conns: dict[str, psycopg.Connection], rng: random.Random, accounts_per_bank: int) -> None:
-    """Put the mules back on their starting balances, so every run tells the same story.
+    """Put Ana and the mules back on their starting balances, so every run tells the same story.
 
-    An earlier run moves money (refunds, blocks left behind after a rejected NI), so each mule
-    gets one ordinary transfer to or from a background account a minute before the scam.
-    The trace starts when the scam money arrives, so it never sees these transfers.
+    An earlier run moves money (Ana loses R$5,000 and gets part of it back; refunds and blocks
+    left behind after a rejected NI), so each account gets one ordinary transfer to or from a
+    background account a minute before the scam; Ana's top-up comes from her employer. The
+    trace starts when the scam money arrives, so it never sees these transfers.
     """
     everyone = [a for b in BANKS.values() for a in background_ids(b, accounts_per_bank)]
     ts = datetime.now(UTC) - timedelta(minutes=1)
@@ -354,7 +356,7 @@ def set_stage(conns: dict[str, psycopg.Connection], rng: random.Random, accounts
         diff = target - balance
         if diff == 0:
             continue
-        other = rng.choice(everyone)
+        other = EMPLOYER if acct == VICTIM and diff > 0 else rng.choice(everyone)
         t = Transfer(other, acct, diff, ts) if diff > 0 else Transfer(acct, other, -diff, ts)
         post_live(conns, t, rng)
         print(f"  stage: {acct} {brl(balance)} -> {brl(target)}")

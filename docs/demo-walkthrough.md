@@ -1,0 +1,237 @@
+# Demo walkthrough: the web console
+
+A rehearsal script for presenting the MED 2.0 (*Mecanismo Especial de Devolução*, Special Return Mechanism) story in the web console, from opening the page to the closed recovery. Each step lists what to **do**, what to **watch for**, and what to **say**. The lines to say are a starting point; put them in your own words once you know the flow.
+
+It takes about 15 minutes with the Redpanda SQL detour, or 10 without it. For what happens under the hood at each stage, see [engine-walkthrough.md](engine-walkthrough.md). For the story behind the numbers, see [med2-explained.md](med2-explained.md).
+
+## Before the audience arrives
+
+1. **Stack up:** the bank Postgres containers and CDC pipelines are running (`make status`), and the BYOC cluster is reachable.
+2. **Console up:** stop any older API on port 8000, then run:
+
+   ```bash
+   make ui
+   ```
+
+   Open http://localhost:8000 and go full screen.
+3. **Clean slate:** if the console opens on a finished recovery, press **New run**.
+4. **SQL terminal:** in a second window, open a psql session on Redpanda SQL and keep it beside the browser:
+
+   ```bash
+   make sql
+   ```
+
+5. **Dry run:** play the whole flow once. Each run leaves an NI (infraction notification) behind as a prior MED mark, so it never hurts the story. Restarting the API forgets the open case but not the data.
+
+**Keys:** → or Space for the next step, `F` the data-flow drawer, `Q` the SQL inspector, `C` the CDC event ticker (hidden at first), `A` the Architecture tab.
+
+**The numbers to land:** Ana loses R$5,000. MED 2.0 recovers **R$3,750 (75%)**; MED 1.0 would have stopped at the first account with **R$250 (5%)**. If Cerrado rejects its NI, the recovery drops to **R$1,750 (35%)**.
+
+---
+
+## Step 1 · A normal day
+
+**Do**
+- Click the **traffic** chip in the header so it reads **traffic on**. The simulator sends about 2 Pix transfers per second between the three banks.
+- Press `C` to show the CDC ticker. It scrolls, so you can go back to an earlier record.
+- Press `A` for the Architecture tab, let the particles run for a few seconds, then press `A` again to come back.
+
+**Watch for**
+- CDC (change data capture) records scrolling in the ticker at the bottom, and the **CDC events / s** counter.
+- Faint arcs in the money trail, one per transfer. Most cross from one bank's lane to another's; a transfer between two accounts of the same bank stays inside its lane.
+- Ana's phone on the left: her balance and latest entries, read from Redpanda SQL. After a full run it reads R$11.230: each scam first resets her to R$12.480, she pays R$5.000 and gets R$3.750 back.
+
+**Say**
+> "Three Brazilian banks, each with its own Postgres ledger. Redpanda Connect streams every ledger row into one topic as it's written. The topic keeps one hour; everything older lives in Iceberg on S3, 90 days of it. Ana's balance on this phone isn't stored anywhere. It's derived from the ledger, in SQL."
+
+### Detour: one query over live data and history
+
+Switch to the psql window and run:
+
+```sql
+SELECT CASE WHEN (redpanda)."timestamp" < NOW() - INTERVAL '1 hour'
+            THEN 'Iceberg (past retention)' ELSE 'topic (last hour)' END AS source,
+       COUNT(*)                      AS ledger_rows,
+       COUNT(DISTINCT end_to_end_id) AS pix_transfers,
+       SUM(amount_cents) / 100       AS brl_moved,
+       MIN(occurred_at)              AS oldest,
+       MAX(occurred_at)              AS newest
+FROM default_redpanda_catalog=>pix_ledger
+WHERE direction = 'DEBIT'
+GROUP BY 1
+ORDER BY oldest;
+```
+
+Run it again ten seconds later: the "topic (last hour)" row has grown, and the Iceberg row still reaches back three months. On 30 Nov 2026 it returned about 127,000 transfers from Iceberg and 860 from the topic, in under a second.
+
+> "One table, one query. Rows from the last hour come from the live topic, everything older from Iceberg, and I didn't write a UNION or point at a second system. That's what lets a fraud check see the last second and the last 90 days together."
+
+**More to try:**
+
+The last seven days, one row per day. Every row before today comes from Iceberg, and today's `from_topic` count grows while traffic runs:
+
+```sql
+SELECT DATE_TRUNC('day', occurred_at) AS pix_day,
+       COUNT(*)                AS pix,
+       SUM(amount_cents) / 100 AS brl,
+       SUM(CASE WHEN (redpanda)."timestamp" >= NOW() - INTERVAL '1 hour'
+                THEN 1 ELSE 0 END) AS from_topic
+FROM default_redpanda_catalog=>pix_ledger
+WHERE direction = 'DEBIT'
+  AND occurred_at >= NOW() - INTERVAL '7 days'
+GROUP BY 1
+ORDER BY 1;
+```
+
+The accounts receiving money in the last 10 minutes, next to their history from before the last hour. It's a velocity check, the same shape the prioritization uses:
+
+```sql
+WITH live AS (
+  SELECT ispb, account_id, COUNT(*) AS pix_now, SUM(amount_cents) / 100 AS brl_now
+  FROM default_redpanda_catalog=>pix_ledger
+  WHERE direction = 'CREDIT' AND occurred_at >= NOW() - INTERVAL '10 minutes'
+  GROUP BY ispb, account_id
+), hist AS (
+  SELECT ispb, account_id, COUNT(*) AS pix_90d,
+         ROUND(AVG(amount_cents) / 100.0, 2) AS avg_brl_90d, MIN(occurred_at) AS first_seen
+  FROM default_redpanda_catalog=>pix_ledger
+  WHERE direction = 'CREDIT' AND occurred_at < NOW() - INTERVAL '1 hour'
+  GROUP BY ispb, account_id
+)
+SELECT l.account_id, l.pix_now, l.brl_now, h.pix_90d, h.avg_brl_90d, h.first_seen
+FROM live l
+LEFT JOIN hist h ON h.ispb = l.ispb AND h.account_id = l.account_id
+ORDER BY l.brl_now DESC
+LIMIT 10;
+```
+
+> "This account received R$6,300 in the last ten minutes. Over the past three months, its average Pix was R$280. The live part comes from the topic and the history from Iceberg, in one join."
+
+Don't name a column `day`: it's a reserved word in Redpanda SQL.
+
+*How the split works:* Redpanda SQL doesn't say where a row came from, so the query labels rows by age against the topic's 1 h retention. A row older than that can only come from Iceberg (design §10.2).
+
+*Table names:* they carry the cluster's `TOPIC_PREFIX`. With `TOPIC_PREFIX=dev_`, the table is `default_redpanda_catalog=>dev_pix_ledger`.
+
+---
+
+## Step 2 · The scam
+
+**Do:** press →. The scripted scam plays at 10× speed for about 30 seconds. Let it finish before you move on.
+
+**Watch for:** Ana's phone shows **Pix sent, R$5.000** to "Loja EletroTop" at Vento. Each hop appears in the money trail as the simulator writes it: M1 splits the money three ways, M2 forwards to M4, and M4 takes R$1,000 out in cash.
+
+**Say**
+> "Ana pays R$5,000 for a phone that doesn't exist. Within minutes, the money moves through mule accounts in all three banks. Each move is a normal Pix, and each bank only sees its own piece."
+
+---
+
+## Step 3 · Instauração (opening the case)
+
+**Do:** click **Report a scam (MED)** in Ana's app (or press →). The button wakes up once the scam has finished. The console waits until the recovery comes back through CDC, usually a few seconds.
+
+**Watch for:** the phone switches to **Funds recovery opened** with a `REC-…` ID, the stage tracker lights up **Instauração**, and the scoreboard shows **contested R$5.000**.
+
+**Say**
+> "Ana reports the scam in her bank's app. Aurora writes a funds recovery to its own Postgres, nothing more. CDC carries it to Redpanda, and that's what starts the case. Every action from here on works the same way: write to the bank, and let the stream bring it back."
+
+---
+
+## Step 4 · Rastreio (tracing the money)
+
+**Do**
+- Press →. The trail draws hop by hop.
+- Press `Q` to open the SQL inspector: one query per hop, each with its latency.
+- *Optional:* click **copy** on a hop's card and paste it into the psql window. It returns the same rows the console drew.
+- *Optional:* set **MaxHops** to 1 and click **Re-run trace with these parameters**. The trace stops after M1's three transfers. Set it back to 5 and re-run.
+
+**Watch for**
+- Red edges carry tainted money. An edge that carries only part of it is labelled "R$x of R$y", and each account shows how much tainted money it still holds.
+- Each leaf shows why it stops: at rest, cash-out or max hops.
+- The R$1,000 cash-out at M4 is a dead end.
+
+**Say**
+> "MED 1.0 stopped at the first account. MED 2.0 follows the money hop by hop, with the Central Bank's parameters: minimum amount, time window, number of hops. Each hop is one SQL query over all three banks' ledgers, live and history together. Open the inspector and you can read every one."
+
+*If asked why not a recursive query:* Redpanda SQL doesn't support `WITH RECURSIVE`, and one query per hop is also easier to explain on stage.
+
+---
+
+## Step 5 · Priorização & Bloqueio (ranking and blocking)
+
+**Do**
+- Press →. The left column switches to the banks' MED back offices.
+- Hover over M2 (`CER-001982`) and the shop (`CER-000088`) to show their scores and reasons.
+
+**Watch for**
+- History badges on the trail: M1's account is 12 days old, **M2 was marked in a MED case 3 weeks ago**, M3 has 31 inbound transfers from 27 senders, and M4 is KYC (know your customer) tier 1.
+- The shop is greyed out: a six-year-old business account with steady history, so it isn't prioritized.
+- NIs arrive one by one in each bank's inbox and turn **BLOCKED** when CDC confirms the block. The scoreboard's **blocked** total climbs.
+
+**Say**
+> "Not every account on the trail is a mule. Ninety days of history from Iceberg ranks them. M2 was already caught in a fraud case three weeks ago, a fact that left the topic long ago. The shop is a real business, so we leave it alone. Then the engine sends an infraction notification to each bank, and each bank blocks the funds in its own system. We only count a block once CDC brings it back."
+
+### Detour: M2's history
+
+To prove where the "3 weeks ago" badge comes from, run in psql:
+
+```sql
+SELECT recovery_id, ni_id, updated_at,
+       infraction_amount_cents / 100 AS brl,
+       CASE WHEN (redpanda)."timestamp" < NOW() - INTERVAL '1 hour'
+            THEN 'Iceberg' ELSE 'topic' END AS source
+FROM default_redpanda_catalog=>med_events
+WHERE source_table = 'infraction_reports'
+  AND status = 'AGREED'
+  AND account_id = 'CER-001982'
+ORDER BY updated_at;
+```
+
+The first row is the seeded case from mid-November (`REC-2026-10-0187`, R$1,200), read from Iceberg. Every rehearsal run adds a row after it, which is fine: they are earlier marks too.
+
+---
+
+## Step 6 · Análise (the banks decide)
+
+**Do:** choose one path.
+- **Main path:** leave every NI on **Agree** and click **Send decisions (all agree)**.
+- **Rule demo:** click **Reject** on Cerrado's NI for `CER-001982`, then **Send decisions (1 rejected)**.
+
+Then press → once more to move on.
+
+**Watch for:** each NI turns **AGREED** or **DISAGREED**. After a reject, M4's NI shows *branch disconnected from the root: no refund*.
+
+**Say**
+> "Each receiving bank has seven days to agree or disagree. The rule that matters: money can only come back along a chain connected to the root. If Cerrado disagrees about M2, M4's branch is cut off, even though M4 is still a mule."
+
+---
+
+## Step 7 · Devolução & Conclusão (refunds and closing)
+
+**Do:** press →. Refunds land one at a time.
+
+**Watch for**
+- Green edges on the trail, and each **Devolução MED** credit on Ana's phone.
+- The scoreboard counts up to **R$3.750 recovered (75%)** against the **MED 1.0** marker at **R$250 (5%)**. After a reject: **R$1.750 (35%)**.
+- The phone ends on **Recovery closed**.
+
+**Say**
+> "Each refund is a new Pix back to Ana: the first account first, then by priority, never more than she's still owed. Three thousand seven hundred and fifty reais back, against two hundred and fifty under the old rules. The R$1,000 cash-out and the R$450 at a real shop are the only losses. And every step you saw was a write to a bank's Postgres coming back through Redpanda."
+
+---
+
+## If something goes wrong
+
+| Symptom | Fix |
+|---|---|
+| The page shows an old, finished case | Press **New run** |
+| A step hangs on a "waiting for CDC" message | Check `make status`; a stopped pipeline resumes from its replication slot without losing rows |
+| The page is blank or `/api` returns 404 | The API on :8000 runs old code or isn't the console's: stop it and run `make ui` |
+| You pressed **New run** after step 5 without finishing | The old recovery's blocks still hold the mules' money, so the next run recovers about R$0. Finish a recovery once it has blocked funds |
+| The ticker is missing | It's hidden: press `C` or click **CDC** |
+| The ticker is quiet | The **traffic** chip is off; click it |
+| psql can't find the table | Check the `TOPIC_PREFIX` the cluster was set up with |
+
+## Closing line
+
+> "Three banks, no shared database, nothing batched overnight. Change data capture into Redpanda, history in Iceberg, and SQL over both in one query. That's what lets MED 2.0 follow the money while it's still moving."

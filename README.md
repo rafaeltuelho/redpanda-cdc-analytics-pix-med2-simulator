@@ -219,7 +219,7 @@ make report
 make recover
 ```
 
-`make scam` first resets the mules to their starting balances, so every run gives the same numbers. It plays at 10× speed; pass `ARGS="--speed 50"` to go faster, or `--leg-delay` to change the seconds between a transfer's two legs (default 0.3). `make recover` prints each stage, its Redpanda SQL statements and their latency. Use `ARGS=--sql` to print the full SQL, and `ARGS="--reject CER-001982"` to have Cerrado reject M2's NI.
+`make scam` first resets Ana and the mules to their starting balances, so every run gives the same numbers. Ana starts each scam on R$12,480 and ends it on R$11,230, which is what her app shows at step 1 of the next run. It plays at 10× speed; pass `ARGS="--speed 50"` to go faster, or `--leg-delay` to change the seconds between a transfer's two legs (default 0.3). `make recover` prints each stage, its Redpanda SQL statements and their latency. Use `ARGS=--sql` to print the full SQL, and `ARGS="--reject CER-001982"` to have Cerrado reject M2's NI.
 
 To learn the flow stage by stage, with the data each stage reads and writes, follow [docs/engine-walkthrough.md](docs/engine-walkthrough.md). For the story behind it, scene by scene, read [docs/med2-explained.md](docs/med2-explained.md). `make sql` opens psql on Redpanda SQL, and `make pg BANK=vento` on one bank's Postgres.
 
@@ -250,9 +250,11 @@ The engine authenticates to Redpanda SQL with `rpk cloud auth token`. Set `RPSQL
 make ui
 ```
 
+To rehearse the demo step by step, with what to say at each one, follow [docs/demo-walkthrough.md](docs/demo-walkthrough.md).
+
 Then open http://localhost:8000. `make ui` installs the npm packages the first time, builds [ui/dist](ui/), and starts the API, which serves it. Once it's built, `make api` serves it too. For UI work, `make ui-dev` runs Vite with hot reload on http://localhost:5173 and sends `/api` to `make api` (set `MED2_API` to use another address).
 
-Press → or Space for the next step, `F` for the data-flow drawer, `Q` for the SQL inspector and `A` for the Architecture tab.
+Press → or Space for the next step, `F` for the data-flow drawer, `Q` for the SQL inspector, `C` for the CDC event ticker (hidden at first; it scrolls back through the last 300 records) and `A` for the Architecture tab. Once the scam has played, **Report a scam (MED)** in Ana's app moves to Instauração, the same as →. Each card in the SQL inspector has a **copy** button that copies the statement with its parameters filled in, ready to paste into `make sql`. Ctrl+C stops the server, its open event streams and the background traffic within a few seconds.
 
 | Step | What it calls | What you see |
 |---|---|---|
@@ -264,11 +266,11 @@ Press → or Space for the next step, `F` for the data-flow drawer, `Q` for the 
 | 6. Análise | `POST .../analysis` with the rejects you picked | Agree or reject each NI, then send; rejecting `CER-001982` disconnects M4's branch |
 | 7. Devolução + Conclusão | `POST .../refund` | Refunds land one at a time; 75% against 5% for MED 1.0 (35% after the reject) |
 
-**New run** forgets the case and starts again at step 1. The data stays, and the next scam resets the mules' balances. Reloading the page picks the story up where it was, as long as the API keeps running. The engine keeps cases in memory, so restarting the API forgets them.
+**New run** forgets the case and starts again at step 1. The data stays, and the next scam resets Ana's and the mules' balances. Reloading the page picks the story up where it was, as long as the API keeps running. The engine keeps cases in memory, so restarting the API forgets them.
 
 How the live parts work ([app/med2/story.py](app/med2/story.py)):
 - **Event stream:** `GET /api/stream` sends server-sent events (SSE): CDC records, every Redpanda SQL statement the engine runs, the scam's hops, and stats.
-- **CDC ticker:** a thread polls Redpanda SQL about once a second for new records in both topics, by Kafka record timestamp (`(redpanda)."timestamp"`), and drops what it already sent by partition and offset. The ticker, the diagrams' particles and the lane noise in the money trail are those records. A poll takes about 200 to 300 ms.
+- **CDC ticker:** a thread polls Redpanda SQL about once a second for new records in both topics, by Kafka record timestamp (`(redpanda)."timestamp"`), and drops what it already sent by partition and offset. The ticker, the diagrams' particles and the lane noise in the money trail are those records. Each debit draws an arc from the payer's lane to the payee's, so a Pix between banks crosses lanes (about two in three of the simulator's transfers) and a book transfer stays inside one. A poll takes about 200 to 300 ms.
 - **Iceberg count:** every 15 s, the rows older than the topic retention (`RETENTION_MS`, 1 h), which only Iceberg still holds (design §10.2).
 
 Verified on BYOC (30 Nov 2026), three runs in the browser plus `make recover`: 75% / 5% with every NI accepted, 35% with Cerrado rejecting M2's NI, and a re-trace with `MaxHops` 1 that stops after M1's three transfers.

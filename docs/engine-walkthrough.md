@@ -130,7 +130,7 @@ cd simulator && uv run med2sim.py scam --speed 4 && cd ..
 ```
 
 What happens:
-- Lines starting with `stage:` reset the mules to their starting balances (M1 R$200, the others R$0). This undoes the money earlier runs moved, so the numbers are always the same.
+- Lines starting with `stage:` reset the mules to their starting balances (M1 R$200, the others R$0), and Ana to R$12,480 with a transfer from her employer (`CER-000101`). This undoes the money earlier runs moved, so the numbers are always the same.
 - Then six transfers: victim → M1 R$5,000 (the root transaction), M1 → M2, M3 and the shop, M2 → M4, and M4's cash-out.
 
 Terminal C shows one `cdc insert ledger_entries -> pix_ledger` line per leg, with the account, direction, amount and counterparty. Set `CDC_LOG=false` in `.env` and run `make up` to turn these lines off. In `make pg BANK=vento`, see both legs of the M1 → M3 book transfer (same bank, same end-to-end ID):
