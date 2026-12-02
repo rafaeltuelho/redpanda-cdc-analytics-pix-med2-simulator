@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { bankByIspb, brl, hhmmss, shortE2e } from '../banks'
-import { useI18n, type Dict } from '../i18n'
+import { MED_STAGES, useI18n, type Dict } from '../i18n'
 import type { CdcEvent, QueryRecord, TraceParams } from '../types'
 
 /** Copies a statement, with its parameters filled in and a closing semicolon, ready for psql. */
@@ -80,6 +80,7 @@ export function useCountUp(target: number, ms = 600): number {
 }
 
 interface ScoreProps {
+  recoveryId: string
   contested: number
   blocked: number
   recovered: number
@@ -98,6 +99,7 @@ export function Scoreboard(p: ScoreProps) {
       <div className="ph">{t.scoreboard}<span className="sp" />
         <span className={'timer' + (p.analysisOn ? ' on' : '')}>Análise ≤ 7 d</span>
         <span className={'timer' + (p.refundOn ? ' on' : '')}>Devolução ≤ 72 h</span>
+        {p.recoveryId && <span className="chip recid" title={t.recoveryIdTitle}>{p.recoveryId}</span>}
         <span className="chip">{p.status || '–'}</span></div>
       <div className="score">
         <div className="kpi"><small>{t.contested}</small><b>{brl(p.contested)}</b></div>
@@ -106,7 +108,7 @@ export function Scoreboard(p: ScoreProps) {
       </div>
       <div className="bar">
         <div className="track"><div className="fill" style={{ width: pct + '%' }} /></div>
-        {p.med1Pct !== null && <div className="mk" style={{ left: p.med1Pct + '%' }}>{t.med1Here(Math.round(p.med1Pct))}</div>}
+        {p.med1Pct !== null && <div className="mk" style={{ left: p.med1Pct + '%' }}><span>{t.med1Here(Math.round(p.med1Pct))}</span></div>}
         <span className="pct">{Math.round(pct)}%</span>
       </div>
     </section>
@@ -159,7 +161,7 @@ export function SqlDrawer(p: SqlProps) {
             <pre dangerouslySetInnerHTML={{ __html: hl(q.sql) }} />
             {q.error && <div className="qerr">{q.error}</div>}
             <div className="qm">
-              {q.stage && <span className="chip stage">{q.stage}</span>}
+              {q.stage && <span className="chip stage" title={q.stage}>{t.stages[MED_STAGES.indexOf(q.stage)] ?? q.stage}</span>}
               {/pix_ledger/.test(q.sql) && <span className="chip ice">{t.liveIceberg('pix_ledger')}</span>}
               {/med_events/.test(q.sql) && <span className="chip ice">{t.liveIceberg('med_events')}</span>}
               <span className="chip">#{q.seq} · {hhmmss(q.at)}</span>

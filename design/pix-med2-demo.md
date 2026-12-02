@@ -281,18 +281,19 @@ Dark operations-console look, presenter-friendly, two tabs. See the mockup (keys
 
 **Recovery tab** (the story)
 - **Header:** recovery ID, stage tracker (Instauração → Conclusão), Recovery / Architecture tabs, Flow and SQL drawer toggles, step controls.
-- **Money trail (the hero):** three swimlanes, one per institution. Accounts as nodes, transfers as edges. Red = tainted, dashed = in flight, dotted grey = not prioritized, cyan = blocked (confirmed via CDC), green = refunded. History badges on nodes. A "last query" chip (title and latency) keeps SQL visible when the drawer is closed; click it to open the drawer.
+- **Money trail (the hero):** three swimlanes, one per institution. Accounts as nodes, transfers as edges. The scripted mules carry their M1–M4 labels from §5.2. Red = tainted, dashed = in flight, dotted grey = not prioritized, cyan = blocked (confirmed via CDC), green = refunded. History badges on nodes. A "last query" chip (title and latency) keeps SQL visible when the drawer is closed; click it to open the drawer.
 - **Participants column (left):** switches automatically with the story, or by hand.
-  - *Victim · Aurora app:* phone screen. Home → Pix sent → report the scam → recovery tracker (blocked so far) → incoming MED refunds. In the live console, the app's **Report a scam (MED)** button opens the recovery once the scam has played.
+  - *Victim · Aurora app:* phone screen. Home → Pix sent → report the scam → recovery tracker (blocked so far) → incoming MED refunds. On the home screen the scammer's sponsored post sits in her feed; in the live console its **Buy with Pix** button runs the scam, and the app's **Report a scam (MED)** button opens the recovery once the scam has played.
   - *Bank analysts:* MED back-office for each bank, with its NI inbox (RECEIVED → BLOCKED → AGREED / DISAGREED → REFUNDED). During Análise, Cerrado's NI has a "Reject instead" button that re-runs the step and shows the connected-branch rule.
 - **Drawers (toggle):** left = compact data flow with live particles; right = Redpanda SQL query inspector with the trace parameters and every statement, latency, rows and live/Iceberg source. Each statement has a copy button, with its parameters filled in, so the presenter can run it in psql.
-- **Language:** the console speaks English or Brazilian Portuguese (pt-BR), switched with **EN / PT** in the header or `?lang=pt-BR` in the URL. The MED stage names stay in Portuguese in both, and so do data values (table names, statuses in the CDC ticker, account IDs, the DICT trace parameter names). The engine's query titles and score reasons are English; the console translates them on screen, so the CLI's output doesn't change.
-- **Bottom:** CDC event ticker (hidden until the presenter toggles it with the **CDC** button or `C`), scoreboard (contested, blocked, recovered, MED 1.0 marker, analysis and refund timers).
+- **Language:** the console speaks English or Brazilian Portuguese (pt-BR), switched with **EN / PT** in the header or `?lang=pt-BR` in the URL. In English the MED stages get English names (Opening, Tracing, Prioritization, Blocking, Analysis, Refund, Closing), with the BCB's Portuguese name on hover. Data values stay the same in both (table names, statuses in the CDC ticker, account IDs, the DICT trace parameter names). The engine's query titles and score reasons are English; the console translates them on screen, so the CLI's output doesn't change.
+- **Bottom:** CDC event ticker (hidden until the presenter toggles it with the **CDC** button or `C`), scoreboard (recovery ID and status, contested, blocked, recovered, MED 1.0 marker, analysis and refund timers).
 
 **Architecture tab** (the platform explanation)
 - Full-screen live diagram: three bank Postgres → three Connect pipelines (cdc → enrich → route) → `pix_ledger` / `med_events` → Iceberg (Amazon S3, Simple Storage Service; AWS Glue) and Redpanda SQL → console, with the write-back path (NIs, blocks, refunds) drawn back to the banks.
 - Same events as the Recovery tab, so the presenter can switch mid-story and the particles match.
-- Component cards on the right highlight in sync with the active stage; CDC ticker below when it's toggled on.
+- Two shaded areas show who runs what: the bank Postgres and Connect pipelines sit in **each bank's infrastructure**, and the topics, Iceberg tables and Redpanda SQL in **BCB · DICT / SPI**, the shared layer the Central Bank runs.
+- Component cards on the right highlight in sync with the active stage. They're hidden until the presenter toggles them with the **Components** button (in place of **Flow** on this tab) or `P`; CDC ticker below when it's toggled on.
 
 **Story steps for the presenter**
 1. A normal day: background Pix traffic, 90 days in Iceberg.
@@ -359,7 +360,7 @@ Results are from the BYOC cluster on 25 Nov 2026 (Redpanda 26.2.7, Redpanda SQL 
 - **One bank's view:** only Vento's data in SQL, with incoming NIs as events.
 - **AUTOMATED mode:** one click runs trace, prioritization and NIs in a single step.
 - **Continuous monitoring in Connect:** a Connect pipeline with a taint cache could flag new inbound funds to a blocked or marked account as they arrive. The Guia MED says a receiving PSP must block new credits during the analysis period, up to the requested amount, so this has a regulatory hook. (BCB is retiring the `MonitorAccount` field; DICT now always sends `false`.)
-- **Open format proof:** query the same Iceberg tables from DuckDB or Athena as the regulator's audit.
+- **Open format proof:** query the same Iceberg tables from DuckDB or Athena as the regulator's audit. The demo walkthrough's Step 1 detour already has an Athena query over `pix_ledger` in Glue.
 - **Kafka Streams (optional, v2):** a small Streams app that keeps per-account velocity features (inbound count, distinct senders, money-in to money-out time) in a state store and writes `mule_signals` to an Iceberg-enabled topic. Proves Kafka API compatibility and adds real-time mule scoring before a case is opened. Kept out of v1 because it adds a JVM (Java virtual machine) service and a fourth technology to explain.
 
 ## 12. Glossary

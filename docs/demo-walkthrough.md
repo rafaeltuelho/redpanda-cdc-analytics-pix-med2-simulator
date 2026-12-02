@@ -21,9 +21,10 @@ It takes about 15 minutes with the Redpanda SQL detour, or 10 without it. For wh
    make sql
    ```
 
-5. **Dry run:** play the whole flow once. Each run leaves an NI (infraction notification) behind as a prior MED mark, so it never hurts the story. Restarting the API forgets the open case but not the data.
+5. **Athena (optional):** open the Athena query editor in the AWS console, in the cluster's region, with a workgroup that has a query results location. Select the `AwsDataCatalog` data source and the cluster's Iceberg namespace as the database (`ICEBERG_NAMESPACE`, `med2` here).
+6. **Dry run:** play the whole flow once. Each run leaves an NI (infraction notification) behind as a prior MED mark, so it never hurts the story. Restarting the API forgets the open case but not the data.
 
-**Keys:** → or Space for the next step, `F` the data-flow drawer, `Q` the SQL inspector, `C` the CDC event ticker (hidden at first), `A` the Architecture tab.
+**Keys:** → or Space for the next step, `F` the data-flow drawer, `Q` the SQL inspector, `C` the CDC event ticker (hidden at first), `A` the Architecture tab, `P` its Components panel (hidden at first; on that tab the **Components** button takes the place of **Flow**).
 
 **The numbers to land:** Ana loses R$5,000. MED 2.0 recovers **R$3,750 (75%)**; MED 1.0 would have stopped at the first account with **R$250 (5%)**. If Cerrado rejects its NI, the recovery drops to **R$1,750 (35%)**.
 
@@ -34,12 +35,12 @@ It takes about 15 minutes with the Redpanda SQL detour, or 10 without it. For wh
 **Do**
 - Click the **traffic** chip in the header so it reads **traffic on**. The simulator sends about 2 Pix transfers per second between the three banks.
 - Press `C` to show the CDC ticker. It scrolls, so you can go back to an earlier record.
-- Press `A` for the Architecture tab, let the particles run for a few seconds, then press `A` again to come back.
+- Press `A` for the Architecture tab, let the particles run for a few seconds, then press `A` again to come back. The shaded areas show who runs what: the ledgers and Connect pipelines are each bank's own infrastructure, and the topics, Iceberg and Redpanda SQL play the shared layer that BCB (Banco Central do Brasil) runs: DICT (Diretório de Identificadores de Contas Transacionais, the account directory that hosts MED) and SPI (Sistema de Pagamentos Instantâneos, the Pix settlement system). Press `P` there if you want the component cards beside the diagram.
 
 **Watch for**
 - CDC (change data capture) records scrolling in the ticker at the bottom, and the **CDC events / s** counter.
 - Faint arcs in the money trail, one per transfer. Most cross from one bank's lane to another's; a transfer between two accounts of the same bank stays inside its lane.
-- Ana's phone on the left: her balance and latest entries, read from Redpanda SQL. After a full run it reads R$11.230: each scam first resets her to R$12.480, she pays R$5.000 and gets R$3.750 back.
+- Ana's phone on the left: her balance and latest entries, read from Redpanda SQL. Below them, a sponsored post from "Loja EletroTop" offers a phone for R$5.000, half price: the bait. After a full run it reads R$11.230: each scam first resets her to R$12.480, she pays R$5.000 and gets R$3.750 back.
 
 **Say**
 > "Three Brazilian banks, each with its own Postgres ledger. Redpanda Connect streams every ledger row into one topic as it's written. The topic keeps one hour; everything older lives in Iceberg on S3, 90 days of it. Ana's balance on this phone isn't stored anywhere. It's derived from the ledger, in SQL."
@@ -49,39 +50,36 @@ It takes about 15 minutes with the Redpanda SQL detour, or 10 without it. For wh
 Switch to the psql window and run:
 
 ```sql
-SELECT CASE WHEN (redpanda)."timestamp" < NOW() - INTERVAL '1 hour'
-            THEN 'Iceberg (past retention)' ELSE 'topic (last hour)' END AS source,
-       COUNT(*)                      AS ledger_rows,
-       COUNT(DISTINCT end_to_end_id) AS pix_transfers,
-       SUM(amount_cents) / 100       AS brl_moved,
-       MIN(occurred_at)              AS oldest,
-       MAX(occurred_at)              AS newest
+-- Ana's balance, derived from every ledger row she has, the way her phone shows it:
+
+SELECT SUM(CASE WHEN direction = 'CREDIT' THEN amount_cents ELSE -amount_cents END) / 100.0 AS balance_brl,
+       COUNT(*)         AS ledger_rows,
+       MIN(occurred_at) AS first_entry,
+       MAX(occurred_at) AS last_entry
 FROM default_redpanda_catalog=>pix_ledger
-WHERE direction = 'DEBIT'
-GROUP BY 1
-ORDER BY oldest;
+WHERE ispb = '11111111' AND account_id = 'AUR-118204';
 ```
 
-Run it again ten seconds later: the "topic (last hour)" row has grown, and the Iceberg row still reaches back three months. On 30 Nov 2026 it returned about 127,000 transfers from Iceberg and 860 from the topic, in under a second.
+On 1 Dec 2026 it returned R$11,230 from 94 rows reaching back to 3 Sep. Run it again after the recovery: still R$11,230, with the scam's rows added.
 
-> "One table, one query. Rows from the last hour come from the live topic, everything older from Iceberg, and I didn't write a UNION or point at a second system. That's what lets a fraud check see the last second and the last 90 days together."
+> "There's no balance column anywhere. This is a sum over three months of Ana's ledger, the old rows in Iceberg and the new ones in the topic. It's the same query her phone runs."
 
-**More to try:**
-
-The last seven days, one row per day. Every row before today comes from Iceberg, and today's `from_topic` count grows while traffic runs:
+The last two days of Pix, one row per day. Days are in UTC, and the first one is partial because the window is the last 48 hours. Today's row grows while traffic runs:
 
 ```sql
 SELECT DATE_TRUNC('day', occurred_at) AS pix_day,
        COUNT(*)                AS pix,
        SUM(amount_cents) / 100 AS brl,
-       SUM(CASE WHEN (redpanda)."timestamp" >= NOW() - INTERVAL '1 hour'
-                THEN 1 ELSE 0 END) AS from_topic
+       MIN(occurred_at)        AS oldest,
+       MAX(occurred_at)        AS newest
 FROM default_redpanda_catalog=>pix_ledger
-WHERE direction = 'DEBIT'
-  AND occurred_at >= NOW() - INTERVAL '7 days'
+WHERE direction = 'DEBIT' AND entry_type = 'PIX'
+  AND occurred_at >= NOW() - INTERVAL '2 days'
 GROUP BY 1
 ORDER BY 1;
 ```
+
+> "Yesterday comes from Iceberg, the last few seconds from the topic, and today's row is both. Same table, same query."
 
 The accounts receiving money in the last 10 minutes, next to their history from before the last hour. It's a velocity check, the same shape the prioritization uses:
 
@@ -107,6 +105,21 @@ LIMIT 10;
 
 > "This account received R$6,300 in the last ten minutes. Over the past three months, its average Pix was R$280. The live part comes from the topic and the history from Iceberg, in one join."
 
+**The same history outside Redpanda SQL:** the Iceberg tables live in AWS Glue, so any Iceberg engine can read them. In Athena, Ana's Pix in the last 24 hours:
+
+```sql
+SELECT *
+FROM "AwsDataCatalog"."med2"."pix_ledger"
+WHERE ispb = '11111111'
+  AND account_id = 'AUR-118204'
+  AND entry_type = 'PIX'
+  AND occurred_at >= NOW() - INTERVAL '24' HOUR;
+```
+
+Athena speaks Trino SQL, so the interval is `INTERVAL '24' HOUR`, not `INTERVAL '24 hours'`. Replace `med2` with your namespace. Athena reads only what Redpanda has committed to Iceberg, about a minute behind the topic (`iceberg_target_lag_ms`), so it never shows the live rows. If Ana has had no Pix in the last 24 hours, it returns nothing; run it after the scam, or widen the window.
+
+> "Same table, read by Athena straight from S3. The data is open Iceberg, so an auditor or a data team can use their own engine. What Athena doesn't have is the last minute: for that you need Redpanda SQL, which reads the topic too."
+
 Don't name a column `day`: it's a reserved word in Redpanda SQL.
 
 *How the split works:* Redpanda SQL doesn't say where a row came from, so the query labels rows by age against the topic's 1 h retention. A row older than that can only come from Iceberg (design §10.2).
@@ -117,7 +130,7 @@ Don't name a column `day`: it's a reserved word in Redpanda SQL.
 
 ## Step 2 · The scam
 
-**Do:** press →. The scripted scam plays at 10× speed for about 30 seconds. Let it finish before you move on.
+**Do:** press →, or tap **Buy with Pix** on the Loja EletroTop sponsored post in Ana's feed. The scripted scam plays at 10× speed for about 30 seconds. Let it finish before you move on.
 
 **Watch for:** Ana's phone shows **Pix sent, R$5.000** to "Loja EletroTop" at Vento. Each hop appears in the money trail as the simulator writes it: M1 splits the money three ways, M2 forwards to M4, and M4 takes R$1,000 out in cash.
 
@@ -130,7 +143,7 @@ Don't name a column `day`: it's a reserved word in Redpanda SQL.
 
 **Do:** click **Report a scam (MED)** in Ana's app (or press →). The button wakes up once the scam has finished. The console waits until the recovery comes back through CDC, usually a few seconds.
 
-**Watch for:** the phone switches to **Funds recovery opened** with a `REC-…` ID, the stage tracker lights up **Instauração**, and the scoreboard shows **contested R$5.000**.
+**Watch for:** the phone switches to **Funds recovery opened** with a `REC-…` ID, the same ID appears in the scoreboard's header (one click selects it, ready to copy into a query), the stage tracker lights up **Opening** (Instauração), and the scoreboard shows **contested R$5.000**.
 
 **Say**
 > "Ana reports the scam in her bank's app. Aurora writes a funds recovery to its own Postgres, nothing more. CDC carries it to Redpanda, and that's what starts the case. Every action from here on works the same way: write to the bank, and let the stream bring it back."
@@ -211,9 +224,9 @@ Then press → once more to move on.
 **Do:** press →. Refunds land one at a time.
 
 **Watch for**
-- Green edges on the trail, and each **Devolução MED** credit on Ana's phone.
+- Green edges on the trail, and each **MED refund** credit on Ana's phone (**Devolução MED** in Portuguese).
 - The scoreboard counts up to **R$3.750 recovered (75%)** against the **MED 1.0** marker at **R$250 (5%)**. After a reject: **R$1.750 (35%)**.
-- The phone ends on **Recovery closed**.
+- The phone ends on a green **Recovery closed · Home** button. Click it to go back to the app's home: Ana's balance reads **R$11.230**, with the refunds at the top of her recent entries.
 
 **Say**
 > "Each refund is a new Pix back to Ana: the first account first, then by priority, never more than she's still owed. Three thousand seven hundred and fifty reais back, against two hundred and fifty under the old rules. The R$1,000 cash-out and the R$450 at a real shop are the only losses. And every step you saw was a write to a bank's Postgres coming back through Redpanda."

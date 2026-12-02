@@ -10,10 +10,9 @@ import { MoneyTrail, type Reveal } from './components/MoneyTrail'
 import { Analysts, Phone, type PhoneState, type PView } from './components/Participants'
 import { Scoreboard, SqlDrawer, Ticker } from './components/Panels'
 import { buildGraph } from './graph'
-import { LANGS, useI18n, type Dict } from './i18n'
+import { LANGS, MED_STAGES, useI18n, type Dict } from './i18n'
 import type { Case, CdcEvent, QueryRecord, ScamState, Stats, TraceParams, VictimView } from './types'
 
-const STAGES = ['Instauração', 'Rastreio', 'Priorização', 'Bloqueio', 'Análise', 'Devolução', 'Conclusão']
 const ALLPG = ['pg_aurora', 'pg_vento', 'pg_cerrado', 'cn_aurora', 'cn_vento', 'cn_cerrado']
 const DEFAULT_PARAMS: TraceParams = { min_transaction_amount: 5000, max_transactions: 20, hop_window_s: 6 * 3600, max_hops: 5 }
 const ALL: Reveal = { hop: Infinity, nis: Infinity, refunds: Infinity }
@@ -57,6 +56,7 @@ export function App() {
   const [flowOpen, setFlowOpen] = useState(false)
   const [sqlOpen, setSqlOpen] = useState(false)
   const [cdcOpen, setCdcOpen] = useState(false)   // the CDC ticker, hidden until the presenter asks for it
+  const [compsOpen, setCompsOpen] = useState(false) // the architecture tab's Components panel, hidden too
   const [traffic, setTraffic] = useState(false)
   const [scam, setScam] = useState<ScamState | null>(null)
   const [kase, setCase] = useState<Case | null>(null)
@@ -67,6 +67,7 @@ export function App() {
   const [ticker, setTicker] = useState<CdcEvent[]>([])
   const [stats, setStats] = useState<Stats | null>(null)
   const [victim, setVictim] = useState<VictimView | null>(null)
+  const [phoneHome, setPhoneHome] = useState(false)   // Ana tapped "Recovery closed" and is back on her app's home
   const [rate, setRate] = useState(0)
   const [hopLabel, setHopLabel] = useState<HopLabel>({ k: 'hop', n: 0 })
   const stamps = useRef<number[]>([])
@@ -100,6 +101,7 @@ export function App() {
       story: s => {
         if ('traffic' in s && s.traffic !== undefined) setTraffic(s.traffic)
         if (s.scam) setScam(s.scam)
+        if (s.reset) setQueries([])
       },
       stats: setStats,
       ticker_error: e => console.warn('ticker:', e.error),
@@ -146,6 +148,7 @@ export function App() {
 
   const enter = async (n: number) => {
     setStep(n)
+    setPhoneHome(false)
     setPview(STEPS[n].pv)
     const rid = caseRef.current?.recovery_id
     if (n === 0) {
@@ -215,7 +218,7 @@ export function App() {
   }
   const newRun = () => run('reset', async () => {
     await api.reset()
-    setScam(null); setCase(null); setRejects(new Set()); setReveal(ALL); setHopLabel({ k: 'hop', n: 0 }); setParams(DEFAULT_PARAMS)
+    setScam(null); setCase(null); setRejects(new Set()); setReveal(ALL); setHopLabel({ k: 'hop', n: 0 }); setParams(DEFAULT_PARAMS); setQueries([])
     await enter(0)
   })
 
@@ -230,6 +233,7 @@ export function App() {
       else if (k === 'f') setFlowOpen(o => !o)
       else if (k === 'q') setSqlOpen(o => !o)
       else if (k === 'c') setCdcOpen(o => !o)
+      else if (k === 'p') setCompsOpen(o => !o)
       else if (k === 'a') setView(v => (v === 'arch' ? 'rec' : 'arch'))
     }
     addEventListener('keydown', onKey)
@@ -258,7 +262,7 @@ export function App() {
   const activeStages = step === 6 && closed ? [6] : S.stages
   const lastQuery = queries[queries.length - 1] ?? null
   const retention = stats ? `${Math.round(stats.retention_s / 3600)} h` : '1 h'
-  const phoneState: PhoneState = step === 0 ? 'home' : step === 1 ? 'sent' : step === 2 ? 'report' : step <= 5 ? 'tracing' : 'refunds'
+  const phoneState: PhoneState = step === 0 || phoneHome ? 'home' : step === 1 ? 'sent' : step === 2 ? 'report' : step <= 5 ? 'tracing' : 'refunds'
   const vstage = step === 3 ? 1 : step === 4 ? 2 : step === 5 ? 3 : 1
   const summaryText = closed && kase
     ? t.summary(brl(kase.summary.recovered), brl(kase.contested), Math.round(kase.summary.recovered_pct), brl(kase.summary.med1), Math.round(kase.summary.med1_pct))
@@ -277,8 +281,8 @@ export function App() {
           <button className={view === 'arch' ? 'sel' : ''} onClick={() => setView('arch')}>{t.tabArchitecture}</button>
         </div>
         <div className="stages">
-          {STAGES.map((s, i) => (
-            <span key={s} title={s} className={'stage' + (activeStages.includes(i) ? ' active' : activeStages.length && i < Math.min(...activeStages) ? ' done' : '')}>{i + 1}<span className="sname">. {s}</span></span>
+          {MED_STAGES.map((s, i) => (
+            <span key={s} title={t.stages[i] === s ? s : `${t.stages[i]} (${s})`} className={'stage' + (activeStages.includes(i) ? ' active' : activeStages.length && i < Math.min(...activeStages) ? ' done' : '')}>{i + 1}<span className="sname">. {t.stages[i]}</span></span>
           ))}
         </div>
         <div className="controls">
@@ -288,7 +292,9 @@ export function App() {
           <button className={'chip traffic' + (traffic ? ' on' : '')} title={t.trafficTitle} aria-pressed={traffic}
             onClick={() => api.traffic(!traffic).then(s => setTraffic(s.traffic)).catch(e => setError(e.message))}>
             {t.traffic(traffic)}</button>
-          <button className={flowOpen ? 'on' : ''} style={{ visibility: view === 'rec' ? 'visible' : 'hidden' }} title={t.flowTitle} onClick={() => setFlowOpen(o => !o)}>{t.flow}</button>
+          {view === 'rec'
+            ? <button className={flowOpen ? 'on' : ''} title={t.flowTitle} onClick={() => setFlowOpen(o => !o)}>{t.flow}</button>
+            : <button className={compsOpen ? 'on' : ''} title={t.compsTitle} aria-pressed={compsOpen} onClick={() => setCompsOpen(o => !o)}>{t.components}</button>}
           <button className={sqlOpen ? 'on' : ''} style={{ visibility: view === 'rec' ? 'visible' : 'hidden' }} title={t.sqlTitle} onClick={() => setSqlOpen(o => !o)}>
             SQL <span className="chip" style={{ padding: '0 5px' }}>{queries.length}</span></button>
           <button className={cdcOpen ? 'on' : ''} title={t.cdcTitle} aria-pressed={cdcOpen} onClick={() => setCdcOpen(o => !o)}>CDC</button>
@@ -319,7 +325,9 @@ export function App() {
                 ? <Phone state={phoneState} victim={victim} root={scam?.lines[0]} kase={kase} vstage={vstage}
                     hops={kase?.trace ? (reveal.hop === Infinity ? kase.trace.rounds : Math.max(0, reveal.hop)) : 0}
                     blocked={blocked} recovered={recovered} refunds={refunds} closed={closed}
-                    onReport={step === 1 && canNext ? next : undefined} />
+                    onReport={step === 1 && canNext ? next : undefined}
+                    deal={step === 0} onDeal={step === 0 && canNext ? next : undefined}
+                    onHome={closed ? () => { setPhoneHome(true); api.victim().then(setVictim).catch(() => {}) } : undefined} />
                 : <Analysts kase={kase} shown={shownNis} deciding={step === 5 && !decided} rejects={rejects} busy={!!busy}
                     onToggle={(a, r) => setRejects(s => { const n = new Set(s); if (r) n.add(a); else n.delete(a); return n })}
                     onSend={sendDecisions} />}
@@ -346,13 +354,13 @@ export function App() {
             <div className="ph">{t.cdcHeader}<span className="sp" /><span className="chip">{t.pipelines}</span></div>
             <Ticker events={tickerRows} isStory={isStory} />
           </section>
-          <Scoreboard contested={kase?.contested ?? 0} blocked={blocked} recovered={recovered}
+          <Scoreboard recoveryId={kase?.recovery_id ?? ''} contested={kase?.contested ?? 0} blocked={blocked} recovered={recovered}
             med1Pct={kase?.nis.length ? kase.summary.med1_pct : null} status={kase?.status ?? ''}
             analysisOn={step >= 5} refundOn={step === 6 || (step === 5 && decided)} />
         </div>
       </div>
 
-      <div id="view-arch" className={(view === 'arch' ? '' : 'hidden-view') + (cdcOpen ? '' : ' cdc-off')}>
+      <div id="view-arch" className={(view === 'arch' ? '' : 'hidden-view') + (cdcOpen ? '' : ' cdc-off') + (compsOpen ? '' : ' comps-off')}>
         <section className="panel archmain">
           <div className="ph">{t.archLive}<span className="sp" /><span className="chip">{t.sameEvents}</span></div>
           <FlowDiagram big hot={S.hot} writeBack={!!S.wb} retention={retention} />
@@ -363,7 +371,7 @@ export function App() {
             <div className="stat"><b>{retention}</b><small>{t.retention}</small></div>
           </div>
         </section>
-        <section className="panel">
+        <section className="panel compsp">
           <div className="ph">{t.components}</div>
           <div className="comps">
             {COMPONENTS.map((c, k) => (

@@ -31,3 +31,8 @@ export function brl(cents: number): string {
 export const shortE2e = (e2e?: string | null) => (e2e ? 'E2E…' + e2e.slice(-4) : '—')
 
 export const hhmmss = (iso: string) => new Date(iso).toTimeString().slice(0, 8)
+
+/** The scripted scam's mule accounts (simulator/med2sim.py, design §5.2), labelled as on stage. */
+export const MULES: Record<string, string> = {
+  'VEN-000417': 'M1', 'CER-001982': 'M2', 'VEN-003391': 'M3', 'AUR-120577': 'M4',
+}

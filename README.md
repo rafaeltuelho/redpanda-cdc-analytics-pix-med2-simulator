@@ -254,7 +254,7 @@ To rehearse the demo step by step, with what to say at each one, follow [docs/de
 
 Then open http://localhost:8000. `make ui` installs the npm packages the first time, builds [ui/dist](ui/), and starts the API, which serves it. Once it's built, `make api` serves it too. For UI work, `make ui-dev` runs Vite with hot reload on http://localhost:5173 and sends `/api` to `make api` (set `MED2_API` to use another address).
 
-Press → or Space for the next step, `F` for the data-flow drawer, `Q` for the SQL inspector, `C` for the CDC event ticker (hidden at first; it scrolls back through the last 300 records) and `A` for the Architecture tab. Once the scam has played, **Report a scam (MED)** in Ana's app moves to Instauração, the same as →. **EN / PT** in the header switches the console between English and Brazilian Portuguese (pt-BR); `?lang=pt-BR` in the URL opens it in Portuguese, and the browser remembers the last choice. Each card in the SQL inspector has a **copy** button that copies the statement with its parameters filled in, ready to paste into `make sql`. Ctrl+C stops the server, its open event streams and the background traffic within a few seconds.
+Press → or Space for the next step, `F` for the data-flow drawer, `Q` for the SQL inspector, `C` for the CDC event ticker (hidden at first; it scrolls back through the last 300 records) `A` for the Architecture tab and `P` for its Components panel (hidden at first). Once the scam has played, **Report a scam (MED)** in Ana's app moves to Instauração, the same as →. **EN / PT** in the header switches the console between English and Brazilian Portuguese (pt-BR); `?lang=pt-BR` in the URL opens it in Portuguese, and the browser remembers the last choice. Each card in the SQL inspector has a **copy** button that copies the statement with its parameters filled in, ready to paste into `make sql`. Ctrl+C stops the server, its open event streams and the background traffic within a few seconds.
 
 | Step | What it calls | What you see |
 |---|---|---|
@@ -266,7 +266,7 @@ Press → or Space for the next step, `F` for the data-flow drawer, `Q` for the 
 | 6. Análise | `POST .../analysis` with the rejects you picked | Agree or reject each NI, then send; rejecting `CER-001982` disconnects M4's branch |
 | 7. Devolução + Conclusão | `POST .../refund` | Refunds land one at a time; 75% against 5% for MED 1.0 (35% after the reject) |
 
-**New run** forgets the case and starts again at step 1. The data stays, and the next scam resets Ana's and the mules' balances. Reloading the page picks the story up where it was, as long as the API keeps running. The engine keeps cases in memory, so restarting the API forgets them.
+**New run** forgets the case, empties the SQL panel and starts again at step 1. The data stays, and the next scam resets Ana's and the mules' balances. Reloading the page picks the story up where it was, as long as the API keeps running. The engine keeps cases in memory, so restarting the API forgets them.
 
 How the live parts work ([app/med2/story.py](app/med2/story.py)):
 - **Event stream:** `GET /api/stream` sends server-sent events (SSE): CDC records, every Redpanda SQL statement the engine runs, the scam's hops, and stats.

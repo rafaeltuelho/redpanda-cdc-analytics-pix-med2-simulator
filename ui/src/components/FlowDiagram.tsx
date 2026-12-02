@@ -37,7 +37,7 @@ const bigBoxes = (retention: string, f: Dict['flowText']): Boxes => ({
   pg_aurora: ['Banco Aurora', f.ledger, 150, 62], pg_vento: ['Fintech Vento', f.ledger, 150, 62], pg_cerrado: ['Banco Cerrado', f.ledger, 150, 62],
   cn_aurora: ['Connect · aurora', f.connectSub, 176, 62], cn_vento: ['Connect · vento', f.connectSub, 176, 62], cn_cerrado: ['Connect · cerrado', f.connectSub, 176, 62],
   t_ledger: ['pix_ledger', f.icebergOn(retention), 160, 58], t_med: ['med_events', f.icebergOn(retention), 160, 58],
-  sql: ['Redpanda SQL', f.sqlSub, 180, 64], ice: [f.iceTables, 'S3 Parquet · Glue REST', 180, 62], ui: [f.console, 'FastAPI · React', 140, 62],
+  sql: ['Redpanda SQL', f.sqlSub, 196, 64], ice: [f.iceTables, 'S3 Parquet · Glue REST', 180, 62], ui: [f.console, 'FastAPI · React', 140, 62],
 })
 
 export function FlowDiagram({ big, hot, writeBack, retention }: { big?: boolean; hot: string[]; writeBack: boolean; retention: string }) {
@@ -56,6 +56,14 @@ export function FlowDiagram({ big, hot, writeBack, retention }: { big?: boolean;
       : (b: BankCode) => `M193,430 L280,430 L280,12 L${P['pg_' + b][0]},12 L${P['pg_' + b][0]},23`
     const fl = (a: string, b: string, cls = 'fline') => el('path', { d: `M${P[a]} L${P[b]}`, class: cls }, svg)
     if (big) {
+      // Who runs what: the banks run their ledgers and Connect pipelines; the topics, Iceberg and
+      // Redpanda SQL stand in for BCB's shared layer.
+      const zone = (x: number, w: number, cls: string, label: string, labelX = x + w / 2) => {
+        el('rect', { x, y: 62, width: w, height: 452, rx: 14, class: 'zone ' + cls }, svg)
+        el('text', { x: labelX, y: 504, class: 'zonelabel ' + cls }, svg).textContent = label
+      }
+      zone(14, 434, 'banks', f.zoneBanks)
+      zone(478, 434, 'bcb', f.zoneBcb, 575)   // label under the topics, clear of the Iceberg box
       ;[100, 335, 575, 805, 1010].forEach((x, i) => { el('text', { x, y: 40, class: 'colhead' }, svg).textContent = f.cols[i] })
       el('text', { x: 520, y: 564, class: 'cap', fill: '#22d3ee' }, svg).textContent = f.writeBack
     }

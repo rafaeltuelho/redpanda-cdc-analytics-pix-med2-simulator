@@ -8,6 +8,9 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 
+/** The MED 2.0 stages as the BCB names them. */
+export const MED_STAGES = ['Instauração', 'Rastreio', 'Priorização', 'Bloqueio', 'Análise', 'Devolução', 'Conclusão']
+
 export type Lang = 'en' | 'pt-BR'
 export const LANGS: { code: Lang; label: string }[] = [{ code: 'en', label: 'EN' }, { code: 'pt-BR', label: 'PT' }]
 
@@ -27,6 +30,8 @@ const en = {
   flowTitle: 'Data flow drawer (F)',
   sqlTitle: 'SQL inspector drawer (Q)',
   cdcTitle: 'CDC event ticker (C)',
+  compsTitle: 'Components panel (P)',
+  recoveryIdTitle: 'Funds recovery ID',
   newRun: 'New run',
   newRunTitle: 'Forget this recovery and play a new scam',
   next: 'Next ▶',
@@ -35,23 +40,25 @@ const en = {
   offline: 'Lost the event stream to the API; reconnecting…',
   summary: (rec: string, contested: string, pct: number, med1: string, med1Pct: number) =>
     <>Recovered <b style={{ color: 'var(--refund)' }}>{rec}</b> of {contested} ({pct}%). MED 1.0 would have stopped at the first account: <b>{med1} ({med1Pct}%)</b>.</>,
+  /** The MED stages, in the header and on each SQL card; the BCB's Portuguese names are the originals. */
+  stages: ['Opening', 'Tracing', 'Prioritization', 'Blocking', 'Analysis', 'Refund', 'Closing'],
   steps: [
     { t: 'A normal day', x: 'Background Pix traffic between three institutions. Each bank’s Postgres ledger streams through its own CDC pipeline; 90 days of history sit in Iceberg.' },
     { t: 'The scam', x: 'Ana pays R$ 5.000 to a fake seller. Within minutes the money spreads across mule accounts in all three banks (the simulator plays it 10× faster).' },
-    { t: '1 · Instauração', x: 'Ana reports the scam in Aurora’s app. Aurora opens a Funds Recovery on the root transaction; CDC carries it to the MED layer in seconds.' },
-    { t: '2 · Rastreio', x: 'Redpanda SQL has no recursive CTEs, so the engine runs one query per hop (breadth-first) with the BCB trace parameters. Open SQL to see each one, or change a parameter and re-run.' },
-    { t: '3–4 · Priorização & Bloqueio', x: '90 days of history (Iceberg) rank the traced accounts. The engine writes infraction notifications (NIs) to each bank’s Postgres; blocks come back through CDC.' },
-    { t: '5 · Análise', x: 'Receiving PSPs accept or reject each NI within 7 days. Only branches connected to the root can be refunded. Try rejecting Cerrado’s NI, then send the decisions.' },
-    { t: '6–7 · Devolução & Conclusão', x: 'Refunds run in sequence: root receiver first, then by priority, each capped at what is still owed. Each refund is a new Pix that lands in Ana’s account via CDC.' },
+    { t: '1 · Opening', x: 'Ana reports the scam in Aurora’s app. Aurora opens a Funds Recovery on the root transaction; CDC carries it to the MED layer in seconds.' },
+    { t: '2 · Tracing', x: 'Redpanda SQL has no recursive CTEs, so the engine runs one query per hop (breadth-first) with the BCB trace parameters. Open SQL to see each one, or change a parameter and re-run.' },
+    { t: '3–4 · Prioritization & Blocking', x: '90 days of history (Iceberg) rank the traced accounts. The engine writes infraction notifications (NIs) to each bank’s Postgres; blocks come back through CDC.' },
+    { t: '5 · Analysis', x: 'Receiving PSPs accept or reject each NI within 7 days. Only branches connected to the root can be refunded. Try rejecting Cerrado’s NI, then send the decisions.' },
+    { t: '6–7 · Refund & Closing', x: 'Refunds run in sequence: root receiver first, then by priority, each capped at what is still owed. Each refund is a new Pix that lands in Ana’s account via CDC.' },
   ],
   busy: {
-    trace: 'Rastreio: tracing hop by hop in Redpanda SQL',
+    trace: 'Tracing: tracing hop by hop in Redpanda SQL',
     scam: 'The scam: the simulator is writing both legs of each transfer',
-    report: 'Instauração: waiting for the recovery to arrive via CDC',
-    prioritize: 'Priorização: scoring from 90 days of history',
-    block: 'Bloqueio: NIs written to the banks; waiting for CDC to confirm the blocks',
-    refund: 'Devolução: refunds in sequence, each confirmed via CDC',
-    analysis: 'Análise: banks send their decisions; waiting for CDC',
+    report: 'Opening: waiting for the recovery to arrive via CDC',
+    prioritize: 'Prioritization: scoring from 90 days of history',
+    block: 'Blocking: NIs written to the banks; waiting for CDC to confirm the blocks',
+    refund: 'Refund: refunds in sequence, each confirmed via CDC',
+    analysis: 'Analysis: banks send their decisions; waiting for CDC',
     reset: 'Starting over',
   },
   hop: (n: number) => `hop ${n}`,
@@ -64,9 +71,14 @@ const en = {
   vsteps: ['Recovery opened', 'Tracing the money', 'Blocking funds', 'Banks analysing (≤ 7 d)', 'Refunds'],
   balance: 'Balance',
   recent: 'Recent',
-  medRefund: 'Devolução MED',
+  medRefund: 'MED refund',
   loadingSql: 'loading from Redpanda SQL…',
-  deal: <>Found a great deal on a phone at <b style={{ color: 'var(--text)' }}>Loja EletroTop</b>… pay with Pix?</>,
+  dealSponsored: 'Sponsored',
+  dealText: 'Last units! Top-of-the-line smartphone, 50% off, today only. Pay with Pix and get it tomorrow 📦',
+  dealLikes: '1.2k likes · 318 comments',
+  dealCta: 'Buy with Pix',
+  dealTitle: 'Ana buys the phone: run the scam',
+  dealWait: 'Wait for the current step to finish',
   pixSent: 'Pix sent',
   toShop: (bank: string) => `to Loja EletroTop · ${bank}`,
   sendingPix: 'Sending Pix…',
@@ -89,6 +101,8 @@ const en = {
   recovered: 'Recovered',
   of: 'of',
   recoveryClosed: 'Recovery closed',
+  backHome: 'Home',
+  backHomeTitle: 'Back to the app’s home, with Ana’s balance',
   backOffice: 'MED back-office',
   noNis: 'No infraction notifications',
   req: 'req',
@@ -172,6 +186,8 @@ const en = {
     sqlSub: 'live + history · pg wire', iceTables: 'Iceberg tables',
     cols: ['SOURCES · EACH BANK', 'REDPANDA CONNECT', 'TOPICS', 'REDPANDA SQL', 'APP'],
     writeBack: 'write-back: NIs · blocks · refunds → bank Postgres → CDC',
+    zoneBanks: 'EACH BANK’S INFRASTRUCTURE',
+    zoneBcb: 'BCB · DICT / SPI',
   },
   comps: [
     { title: 'Bank ledgers · Postgres ×3', items: [<><code>ledger_entries</code>, <code>funds_recoveries</code>, <code>infraction_reports</code></>, 'Logical replication on; apps untouched'] },
@@ -199,6 +215,8 @@ const pt: Dict = {
   flowTitle: 'Painel de fluxo de dados (F)',
   sqlTitle: 'Inspetor de SQL (Q)',
   cdcTitle: 'Eventos CDC (C)',
+  compsTitle: 'Painel de componentes (P)',
+  recoveryIdTitle: 'ID da recuperação de fundos',
   newRun: 'Nova rodada',
   newRunTitle: 'Esquecer esta recuperação e simular um novo golpe',
   next: 'Próximo ▶',
@@ -207,6 +225,7 @@ const pt: Dict = {
   offline: 'A conexão de eventos com a API caiu; reconectando…',
   summary: (rec, contested, pct, med1, med1Pct) =>
     <>Recuperado <b style={{ color: 'var(--refund)' }}>{rec}</b> de {contested} ({pct}%). O MED 1.0 teria parado na primeira conta: <b>{med1} ({med1Pct}%)</b>.</>,
+  stages: [...MED_STAGES],
   steps: [
     { t: 'Um dia normal', x: 'Tráfego Pix de fundo entre três instituições. O ledger Postgres de cada banco é transmitido pelo seu próprio pipeline de CDC; 90 dias de histórico ficam no Iceberg.' },
     { t: 'O golpe', x: 'Ana paga R$ 5.000 a um vendedor falso. Em minutos, o dinheiro se espalha por contas laranja nos três bancos (o simulador acelera 10×).' },
@@ -237,7 +256,12 @@ const pt: Dict = {
   recent: 'Recentes',
   medRefund: 'Devolução MED',
   loadingSql: 'carregando do Redpanda SQL…',
-  deal: <>Achou uma ótima oferta de celular na <b style={{ color: 'var(--text)' }}>Loja EletroTop</b>… pagar com Pix?</>,
+  dealSponsored: 'Patrocinado',
+  dealText: 'Últimas unidades! Smartphone top de linha com 50% de desconto, só hoje. Pague com Pix e receba amanhã 📦',
+  dealLikes: '1,2 mil curtidas · 318 comentários',
+  dealCta: 'Comprar com Pix',
+  dealTitle: 'Ana compra o celular: rodar o golpe',
+  dealWait: 'Aguarde a etapa atual terminar',
   pixSent: 'Pix enviado',
   toShop: bank => `para Loja EletroTop · ${bank}`,
   sendingPix: 'Enviando Pix…',
@@ -260,6 +284,8 @@ const pt: Dict = {
   recovered: 'Recuperado',
   of: 'de',
   recoveryClosed: 'Recuperação encerrada',
+  backHome: 'Início',
+  backHomeTitle: 'Voltar ao início do app, com o saldo da Ana',
   backOffice: 'retaguarda MED',
   noNis: 'Nenhuma notificação de infração',
   req: 'pedido',
@@ -337,9 +363,11 @@ const pt: Dict = {
   flowText: {
     postgres: 'postgres', topic: 'tópico', liveHistory: 'ao vivo + histórico', console: 'Console',
     ledger: 'postgres · ledger', connectSub: 'cdc → enriquece → roteia', icebergOn: r => `Iceberg ligado · ${r}`,
-    sqlSub: 'ao vivo + histórico · protocolo pg', iceTables: 'Tabelas Iceberg',
+    sqlSub: 'ao vivo + histórico · pg wire', iceTables: 'Tabelas Iceberg',
     cols: ['FONTES · CADA BANCO', 'REDPANDA CONNECT', 'TÓPICOS', 'REDPANDA SQL', 'APP'],
     writeBack: 'retorno: NIs · bloqueios · devoluções → Postgres do banco → CDC',
+    zoneBanks: 'INFRAESTRUTURA DE CADA BANCO',
+    zoneBcb: 'BCB · DICT / SPI',
   },
   comps: [
     { title: 'Ledgers dos bancos · Postgres ×3', items: [<><code>ledger_entries</code>, <code>funds_recoveries</code>, <code>infraction_reports</code></>, 'Replicação lógica ligada; apps intocados'] },

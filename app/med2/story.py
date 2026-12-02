@@ -159,6 +159,7 @@ class Story:
         with self.lock:
             self.scam = None
             self.recovery_id = None
+            self.engine.sql.log.clear()   # a new run starts with an empty SQL panel
         self.bus.publish("story", {"reset": True})
         return self.state()
 

@@ -19,6 +19,9 @@ interface PhoneProps {
   refunds: NI[]
   closed: boolean
   onReport?: () => void   // set once the scam has finished: the victim reports it from her app
+  onHome?: () => void     // set once the recovery has closed: back to the app's home and balance
+  deal?: boolean          // show the scammer's sponsored post in the feed (before the scam)
+  onDeal?: () => void     // tapping its Buy with Pix button runs the scam
 }
 
 export function Phone(p: PhoneProps) {
@@ -38,7 +41,7 @@ export function Phone(p: PhoneProps) {
         {hdr}
         <div className="bal"><small>{t.balance}</small><b>{p.victim ? brl(p.victim.balance) : '…'}</b></div>
         <div className="card2"><h4>{t.recent}</h4>
-          {(p.victim?.recent ?? []).slice(0, 4).map(r => (
+          {(p.victim?.recent ?? []).slice(0, p.deal ? 2 : 4).map(r => (
             <div className="row" key={r.end_to_end_id + r.direction}>
               <span>{r.entry_type === 'MED_REFUND' ? t.medRefund : 'Pix'} · {r.counterparty_acct}</span>
               <span className={r.direction === 'DEBIT' ? 'neg' : 'pos'}>{r.direction === 'DEBIT' ? '−' : '+'}{brl(r.amount_cents)}</span>
@@ -46,7 +49,14 @@ export function Phone(p: PhoneProps) {
           ))}
           {!p.victim && <div className="row"><span style={{ color: 'var(--dim)' }}>{t.loadingSql}</span><span /></div>}
         </div>
-        <div className="card2" style={{ fontSize: 11, color: 'var(--muted)' }}>{t.deal}</div>
+        {p.deal && <div className="post">
+          <div className="posth"><div className="av shop">LE</div>
+            <div><b>Loja EletroTop</b><small>{t.dealSponsored} · 📍 São Paulo</small></div><span className="dots">···</span></div>
+          <p>{t.dealText}</p>
+          <div className="postimg"><span>📱</span><div className="price"><s>R$ 9.999</s><b>R$ 5.000</b></div></div>
+          <div className="postf"><small>♥ {t.dealLikes}</small>
+            <button className="cta" disabled={!p.onDeal} onClick={p.onDeal} title={p.onDeal ? t.dealTitle : t.dealWait}>{t.dealCta} ›</button></div>
+        </div>}
       </>
       break
     case 'sent':
@@ -94,7 +104,9 @@ export function Phone(p: PhoneProps) {
         </div>
         <div className="bal" style={{ background: 'linear-gradient(135deg,#134e2c,#0f2a1c)' }}><small>{t.recovered}</small>
           <b>{brl(p.recovered)} <span style={{ fontSize: 12, color: '#bbf7d0' }}>{t.of} {brl(p.kase?.contested ?? 0)}</span></b></div>
-        {p.closed ? <div className="bigbtn ok">{t.recoveryClosed}</div> : steps(4)}
+        {p.closed
+          ? <button className="bigbtn ok" disabled={!p.onHome} onClick={p.onHome} title={t.backHomeTitle}>{t.recoveryClosed} · {t.backHome} ›</button>
+          : steps(4)}
       </>
       break
   }

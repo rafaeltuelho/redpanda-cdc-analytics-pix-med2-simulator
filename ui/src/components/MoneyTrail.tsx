@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 import { cdcBus } from '../api'
-import { brl, bankByAccount, bankByIspb } from '../banks'
+import { MULES, brl, bankByAccount, bankByIspb } from '../banks'
 import { NODE_H, NODE_W, VIEW_W, particle, refundPath, type GEdge, type GNode, type Graph } from '../graph'
 import { useI18n, type Dict } from '../i18n'
 import type { Case, NI, QueryRecord, Score } from '../types'
@@ -243,6 +243,8 @@ function NodeCard({ n, v }: { n: GNode; v: NodeView }) {
       {v.tip && <title>{v.tip}</title>}
       <rect x={-NODE_W / 2} y={-NODE_H / 2} width={NODE_W} height={NODE_H} rx={9} className="card" />
       <rect x={-NODE_W / 2 + 1} y={-NODE_H / 2 + 8} width={3} height={NODE_H - 16} rx={1.5} fill={n.bank.hex} />
+      {MULES[n.id] && <g className="mule" transform={`translate(${-NODE_W / 2 + 10},${-NODE_H / 2 - 9})`}>
+        <rect width={30} height={17} rx={8.5} /><text x={15} y={12.5} textAnchor="middle">{MULES[n.id]}</text></g>}
       <text x={-NODE_W / 2 + 12} y={-5} className="nid">{n.id}</text>
       <text x={-NODE_W / 2 + 12} y={13} className="nst">{v.status}</text>
       <text x={NODE_W / 2 - 9} y={-5} className="ntag" textAnchor="end">{v.tag}</text>
