@@ -1,0 +1,31 @@
+<section id="pix" class="sketch">
+<p class="eyebrow">Pix · o pagamento instantâneo do Brasil</p>
+<h2 class="page">Pague qualquer pessoa, em segundos</h2>
+<div class="host" style="height:620px; margin-top:24px">
+<svg class="sk fade" style="--i:1" width="1664" height="620" viewBox="0 0 1664 620" aria-label="O pagador, com um celular">{{pix.payer}}</svg>
+<svg class="sk fade" style="--i:2" width="1664" height="620" viewBox="0 0 1664 620" aria-label="Uma seta do pagador para o banco do pagador">{{pix.bankA}}</svg>
+<svg class="sk fade" style="--i:3" width="1664" height="620" viewBox="0 0 1664 620" aria-label="O Banco Central do Brasil, com o DICT e o SPI, e setas vindas do banco do pagador">{{pix.bcb}}</svg>
+<svg class="sk fade" style="--i:4" width="1664" height="620" viewBox="0 0 1664 620" aria-label="Uma seta do SPI para o banco do recebedor">{{pix.bankB}}</svg>
+<svg class="sk fade" style="--i:5" width="1664" height="620" viewBox="0 0 1664 620" aria-label="Uma seta até o recebedor, que vê o dinheiro no celular">{{pix.payee}}</svg>
+<svg class="sk fade" style="--i:6" width="1664" height="620" viewBox="0 0 1664 620" aria-label="Um post-it">{{pix.note}}</svg>
+<p class="hand b c fade" style="--i:1; left:0; top:392px; width:250px">Pagador</p>
+<p class="hand s c fade" style="--i:1; left:0; top:436px; width:260px">abre o app do banco, digita uma chave Pix ou lê um QR code</p>
+<p class="hand c red fade" style="--i:2; left:236px; top:240px; width:116px">R$ 100</p>
+<p class="hand b c fade" style="--i:2; left:315px; top:392px; width:250px">Banco ou fintech do pagador</p>
+<p class="hand b c fade" style="--i:3; left:640px; top:30px; width:384px">Banco Central do Brasil</p>
+<p class="hand fade" style="--i:3; left:680px; top:146px; width:304px"><b>DICT</b><br>1 · consulta a chave Pix</p>
+<p class="hand fade" style="--i:3; left:680px; top:328px; width:304px"><b>SPI</b><br>2 · move o dinheiro de banco para banco em segundos, de vez</p>
+<p class="hand b c fade" style="--i:4; left:1099px; top:392px; width:250px">Banco ou fintech do recebedor</p>
+<p class="hand c red fade" style="--i:5; left:1314px; top:240px; width:116px">+R$ 100</p>
+<p class="hand b c fade" style="--i:5; left:1404px; top:392px; width:260px">Recebedor</p>
+<p class="hand s c fade" style="--i:5; left:1404px; top:436px; width:260px">recebe em segundos, a qualquer dia e hora</p>
+<p class="hand c fade" style="--i:6; left:172px; top:558px; width:1320px">Como o Zelle ou o Venmo nos EUA, mas operado pelo Banco Central, com quase todos os bancos</p>
+</div>
+<aside>Mantenha este slide sem detalhes técnicos. O Pix é como os brasileiros pagam uns aos outros e pagam as lojas: abre o app do banco ou da fintech, digita a chave Pix da outra pessoa (celular, e-mail, CPF ou uma chave aleatória) ou lê um QR code, confirma, pronto. O dinheiro chega em segundos, a qualquer hora, em qualquer dia do ano.
+
+No meio está o Banco Central do Brasil (BCB), que opera o Pix. Duas peças importam para o resto da conversa. O DICT é o diretório: sabe a qual banco e conta cada chave Pix pertence. O SPI é o sistema de liquidação: move o dinheiro entre os dois bancos e, feito isso, o pagamento é definitivo.
+
+Para um público dos EUA: pense no Zelle ou no Venmo. A diferença é quem opera. O Zelle pertence a um grupo de grandes bancos americanos e o Venmo é o app do PayPal; o Pix é operado pelo Banco Central, foi lançado em novembro de 2020, e quase todo banco e fintech do Brasil está nele. O primo mais próximo nos EUA, em estrutura, é o FedNow do Fed, mas ninguém o vê como um app.
+
+Se alguém perguntar o que acontece por baixo: o banco do pagador pergunta ao DICT de quem é a chave e envia o pagamento pelo SPI; o SPI move o dinheiro entre as contas dos dois bancos no BCB, e o banco do recebedor credita o cliente. Os dois bancos gravam o mesmo ID do pagamento nos seus lançamentos, e é por ele que a demo faz o join.</aside>
+</section>

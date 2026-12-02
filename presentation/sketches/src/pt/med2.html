@@ -1,0 +1,30 @@
+<section id="med2" class="sketch">
+<p class="eyebrow">MED 2.0 · obrigatório desde fevereiro de 2026</p>
+<h2 class="page">MED 2.0: siga o dinheiro</h2>
+<div class="host" style="height:620px; margin-top:24px">
+<svg class="sk fade" style="--i:1" width="1664" height="620" viewBox="0 0 1664 620" aria-label="A vítima paga R$ 5.000 para M1, o vendedor falso">{{med2.main}}</svg>
+<svg class="sk fade" style="--i:2" width="1664" height="620" viewBox="0 0 1664 620" aria-label="O caminho rastreado: de M1 para M2, M3 e uma loja, e de M2 para M4 e um saque">{{med2.rest}}</svg>
+<svg class="sk fade" style="--i:3" width="1664" height="620" viewBox="0 0 1664 620" aria-label="M1, M2, M3 e M4 bloqueadas; a loja recebe um sinal de certo">{{med2.locks}}</svg>
+<p class="hand b c fade" style="--i:1; left:0; top:410px; width:160px">Vítima</p>
+<p class="hand b c red fade" style="--i:1; left:170px; top:268px; width:170px">R$ 5.000</p>
+<p class="hand b c fade" style="--i:1; left:290px; top:410px; width:280px">M1 · vendedor falso</p>
+<p class="hand s c blue fade" style="--i:2; left:740px; top:20px; width:160px">salto 1</p>
+<p class="hand s c blue fade" style="--i:2; left:1100px; top:20px; width:160px">salto 2</p>
+<p class="hand s c blue fade" style="--i:2; left:1420px; top:20px; width:160px">salto 3</p>
+<p class="hand s c blue fade" style="--i:3; left:290px; top:452px; width:280px">bloqueada: R$ 250 de volta</p>
+<p class="hand s c blue fade" style="--i:3; left:720px; top:214px; width:200px">M2 · R$ 500</p>
+<p class="hand s c blue fade" style="--i:3; left:720px; top:394px; width:200px">M3 · R$ 1.500</p>
+<p class="hand s c gray fade" style="--i:3; left:690px; top:556px; width:330px">loja: real, fica de fora</p>
+<p class="hand s c blue fade" style="--i:3; left:1080px; top:214px; width:200px">M4 · R$ 1.500</p>
+<p class="hand s c gray fade" style="--i:3; left:1400px; top:216px; width:200px">saque: perdido</p>
+<p class="hand big blue fade" style="--i:4; left:0; top:520px; width:660px">R$ 3.750 de volta</p>
+<p class="hand s fade" style="--i:4; left:0; top:584px; width:660px">de R$ 5.000 na nossa demo: 75%, não 5%</p>
+</div>
+<aside>O MED 2.0 continua depois da primeira conta. A partir do pagamento da vítima, o BCB rastreia o dinheiro salto a salto: M1 mandou para M2, M3 e uma loja; M2 mandou a maior parte para M4; M4 sacou uma parte. Depois decide quais dessas contas notificar. Nem todas: a loja é um negócio real com anos de histórico, e congelá-la custaria mais do que os R$ 450 que recebeu.
+
+Cada conta escolhida é bloqueada no seu banco, os bancos analisam as notificações, e as devoluções voltam para a vítima uma de cada vez, a primeira conta primeiro. Na demo são R$ 250 de M1, R$ 500 de M2, R$ 1.500 de M3 e R$ 1.500 de M4: R$ 3.750, ou 75%, contra R$ 250 com o MED 1.0.
+
+Uma regra para lembrar na demo: uma conta só devolve se todos os bancos no caminho desde a vítima aceitaram a notificação. Se o Cerrado rejeitar a notificação de M2, M4 também fica de fora, e o total cai para R$ 1.750 (35%).
+
+Os próximos slides aprofundam: por que o BCB criou o MED 2.0 e as sete etapas de uma recuperação. Depois a demo faz o rastreio ao vivo, uma consulta Redpanda SQL por salto.</aside>
+</section>

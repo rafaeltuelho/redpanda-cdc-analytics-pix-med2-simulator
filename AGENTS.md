@@ -39,6 +39,7 @@ When the code and the design doc disagree, fix one of them in the same change. D
 | `scripts/byoc_setup.py` | BYOC setup: Iceberg with Glue, SASL user and ACLs, schemas, topics, Redpanda SQL tables. `--create` makes the cluster; `--teardown` deletes it, its Glue tables and S3 files, its network and the demo resource group |
 | `presentation/med2-money-trail.html` | The three.js animation of the whole scam and recovery (nine scenes), in English and pt-BR, dark or light, with presenter notes that pop out or run in a second window. Published as a claude.ai artifact. Keep its numbers in sync with the design |
 | `presentation/deck/`, `presentation/deck-pt-br/` | Source files of the Slides decks (English and pt-BR) that introduce Pix and MED 2.0 and link to the animation. The published decks are claude.ai artifacts; the design system's logo and background live only there |
+| `presentation/sketches/` | Generator for the decks' hand-drawn intro diagrams (Pix, the scam, MED, MED 1.0, MED 2.0): `gen.mjs` draws the shapes with rough.js, `src/en` and `src/pt` hold the slide templates with the text, and `npm run build` writes the slides into both decks. Edit a template, rebuild, then publish the changed slides |
 | `docker-compose.yml`, `Makefile` | Dev stack and entry points; each Makefile target has a `##` comment saying what it does |
 
 ## Running things

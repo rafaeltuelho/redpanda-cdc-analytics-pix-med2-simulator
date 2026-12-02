@@ -1,0 +1,31 @@
+<section id="pix" class="sketch">
+<p class="eyebrow">Pix · Brazil’s instant payments</p>
+<h2 class="page">Pay anyone, in seconds</h2>
+<div class="host" style="height:620px; margin-top:24px">
+<svg class="sk fade" style="--i:1" width="1664" height="620" viewBox="0 0 1664 620" aria-label="The payer, holding a phone">{{pix.payer}}</svg>
+<svg class="sk fade" style="--i:2" width="1664" height="620" viewBox="0 0 1664 620" aria-label="An arrow from the payer to the payer’s bank">{{pix.bankA}}</svg>
+<svg class="sk fade" style="--i:3" width="1664" height="620" viewBox="0 0 1664 620" aria-label="Banco Central do Brasil, holding DICT and SPI, with arrows from the payer’s bank">{{pix.bcb}}</svg>
+<svg class="sk fade" style="--i:4" width="1664" height="620" viewBox="0 0 1664 620" aria-label="An arrow from SPI to the payee’s bank">{{pix.bankB}}</svg>
+<svg class="sk fade" style="--i:5" width="1664" height="620" viewBox="0 0 1664 620" aria-label="An arrow to the payee, who sees the money on a phone">{{pix.payee}}</svg>
+<svg class="sk fade" style="--i:6" width="1664" height="620" viewBox="0 0 1664 620" aria-label="A sticky note">{{pix.note}}</svg>
+<p class="hand b c fade" style="--i:1; left:0; top:392px; width:250px">Payer</p>
+<p class="hand s c fade" style="--i:1; left:0; top:436px; width:260px">opens the bank app, types a Pix key or scans a QR code</p>
+<p class="hand c red fade" style="--i:2; left:236px; top:240px; width:116px">R$ 100</p>
+<p class="hand b c fade" style="--i:2; left:325px; top:392px; width:230px">Payer’s bank or fintech</p>
+<p class="hand b c fade" style="--i:3; left:640px; top:30px; width:384px">Banco Central do Brasil</p>
+<p class="hand fade" style="--i:3; left:680px; top:146px; width:304px"><b>DICT</b><br>1 · looks up the Pix key</p>
+<p class="hand fade" style="--i:3; left:680px; top:328px; width:304px"><b>SPI</b><br>2 · moves the money from bank to bank in seconds, for good</p>
+<p class="hand b c fade" style="--i:4; left:1109px; top:392px; width:230px">Payee’s bank or fintech</p>
+<p class="hand c red fade" style="--i:5; left:1314px; top:240px; width:116px">+R$ 100</p>
+<p class="hand b c fade" style="--i:5; left:1404px; top:392px; width:260px">Payee</p>
+<p class="hand s c fade" style="--i:5; left:1404px; top:436px; width:260px">gets the money in seconds, any day, any hour</p>
+<p class="hand c fade" style="--i:6; left:172px; top:558px; width:1320px">Like Zelle or Venmo in the US, but run by the central bank, with almost every bank on it</p>
+</div>
+<aside>Keep this one non-technical. A Pix is how Brazilians pay each other and pay shops: open the bank or fintech app, type the other person’s Pix key (a phone number, an email, a tax ID or a random key) or scan a QR code, confirm, done. The money arrives in seconds, any time of day, any day of the year.
+
+In the middle sits Banco Central do Brasil (BCB), which runs Pix itself. Two pieces matter for the rest of the talk. DICT is the directory: it knows which bank and account a Pix key belongs to. SPI is the settlement system: it moves the money between the two banks, and once it has, the payment is final.
+
+For a US audience: think Zelle or Venmo. The difference is who runs it. Zelle belongs to a group of large US banks and Venmo is PayPal’s app; Pix is run by the central bank, launched in November 2020, and almost every bank and fintech in Brazil is on it. The closest US cousin in structure is the Fed’s FedNow, but people never see that one as an app.
+
+If someone asks what happens underneath: the payer’s bank asks DICT who owns the key, then sends the payment through SPI; SPI moves the money between the two banks’ accounts at BCB, and the payee’s bank credits its customer. Both banks write the same payment ID in their ledgers, which is what the demo joins on.</aside>
+</section>

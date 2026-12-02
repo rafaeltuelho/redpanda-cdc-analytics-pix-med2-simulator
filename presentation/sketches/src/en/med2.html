@@ -1,0 +1,30 @@
+<section id="med2" class="sketch">
+<p class="eyebrow">MED 2.0 · mandatory since February 2026</p>
+<h2 class="page">MED 2.0: follow the money</h2>
+<div class="host" style="height:620px; margin-top:24px">
+<svg class="sk fade" style="--i:1" width="1664" height="620" viewBox="0 0 1664 620" aria-label="The victim pays R$ 5,000 to M1, the fake seller">{{med2.main}}</svg>
+<svg class="sk fade" style="--i:2" width="1664" height="620" viewBox="0 0 1664 620" aria-label="The traced path: from M1 to M2, M3 and a shop, then from M2 to M4 and a cash-out">{{med2.rest}}</svg>
+<svg class="sk fade" style="--i:3" width="1664" height="620" viewBox="0 0 1664 620" aria-label="M1, M2, M3 and M4 are locked; the shop gets a check mark">{{med2.locks}}</svg>
+<p class="hand b c fade" style="--i:1; left:0; top:410px; width:160px">Victim</p>
+<p class="hand b c red fade" style="--i:1; left:170px; top:268px; width:170px">R$ 5,000</p>
+<p class="hand b c fade" style="--i:1; left:300px; top:410px; width:260px">M1 · fake seller</p>
+<p class="hand s c blue fade" style="--i:2; left:740px; top:20px; width:160px">hop 1</p>
+<p class="hand s c blue fade" style="--i:2; left:1100px; top:20px; width:160px">hop 2</p>
+<p class="hand s c blue fade" style="--i:2; left:1420px; top:20px; width:160px">hop 3</p>
+<p class="hand s c blue fade" style="--i:3; left:300px; top:452px; width:260px">blocked: R$ 250 back</p>
+<p class="hand s c blue fade" style="--i:3; left:720px; top:214px; width:200px">M2 · R$ 500</p>
+<p class="hand s c blue fade" style="--i:3; left:720px; top:394px; width:200px">M3 · R$ 1,500</p>
+<p class="hand s c gray fade" style="--i:3; left:690px; top:556px; width:330px">shop: real, left alone</p>
+<p class="hand s c blue fade" style="--i:3; left:1080px; top:214px; width:200px">M4 · R$ 1,500</p>
+<p class="hand s c gray fade" style="--i:3; left:1400px; top:216px; width:200px">cash-out: gone</p>
+<p class="hand big blue fade" style="--i:4; left:0; top:520px; width:660px">R$ 3,750 back</p>
+<p class="hand s fade" style="--i:4; left:0; top:584px; width:660px">of R$ 5,000 in our demo: 75%, not 5%</p>
+</div>
+<aside>MED 2.0 keeps going past the first account. From the victim’s payment, BCB traces the money hop by hop: M1 sent it to M2, M3 and a shop; M2 sent most of its share to M4; M4 cashed some out. Then it decides which of those accounts to go after. Not every one: the shop is a real business with years of history, and freezing it would cost more than the R$ 450 it got.
+
+Each chosen account is blocked at its bank, the banks review the claims, and the refunds come back to the victim one at a time, the first account first. In the demo that’s R$ 250 from M1, R$ 500 from M2, R$ 1,500 from M3 and R$ 1,500 from M4: R$ 3,750, or 75%, against R$ 250 with MED 1.0.
+
+One rule to remember for the demo: an account only pays back if every bank on its path from the victim accepted the claim. If Cerrado rejects M2’s claim, M4 is cut off too, and the total drops to R$ 1,750 (35%).
+
+The next slides go deeper: why BCB built MED 2.0, and the seven stages of a recovery. The demo then does the tracing live, one Redpanda SQL query per hop.</aside>
+</section>

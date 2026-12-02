@@ -1,0 +1,10 @@
+{
+  "name": "med2-deck-sketches",
+  "private": true,
+  "type": "module",
+  "description": "Generates the hand-drawn (rough.js) diagrams of the intro slides and fills them into both decks",
+  "scripts": {
+    "build": "node gen.mjs && node build.mjs en ../deck && node build.mjs pt ../deck-pt-br"
+  },
+  "dependencies": { "roughjs": "4.6.6" }
+}
