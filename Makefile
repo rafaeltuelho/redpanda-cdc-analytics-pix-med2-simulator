@@ -81,9 +81,14 @@ ui-dev:        ## Milestone 4: console dev server on http://localhost:5173 with 
 	@[ -d ui/node_modules ] || (cd ui && npm ci --no-fund --no-audit)
 	cd ui && npm run dev
 
-sql:           ## psql on Redpanda SQL (BYOC), using the psql inside the Postgres container
+sql:           ## psql on Redpanda SQL (BYOC) inside the Postgres container: the SQL service account if .env has it, else the rpk token
+ifneq ($(call ENV_VAL,RPSQL_CLIENT_ID),)
+	@$(COMPOSE) exec -e PGPASSWORD="$(call ENV_VAL,RPSQL_CLIENT_SECRET)" postgres psql \
+	  "host=$(firstword $(subst :, ,$(call ENV_VAL,RPSQL_URL))) port=5432 dbname=oxla user=$(call ENV_VAL,RPSQL_CLIENT_ID) options='auth_method=client_secret' sslmode=require"
+else
 	@$(COMPOSE) exec -e PGPASSWORD="$$(rpk cloud auth token)" postgres psql \
 	  "host=$(firstword $(subst :, ,$(call ENV_VAL,RPSQL_URL))) port=5432 dbname=oxla user=ignored options='auth_method=bearer' sslmode=require"
+endif
 
 pg:            ## psql on one bank's Postgres: make pg BANK=vento (aurora, vento, cerrado)
 	@$(COMPOSE) exec postgres psql -U med -d $(or $(BANK),aurora)
@@ -101,7 +106,7 @@ peek-med:      ## all med_events records, decoded
 byoc-plan:     ## BYOC (milestone 2): preflight checks and the setup plan, changes nothing
 	uv run scripts/byoc_setup.py --dry-run $(ARGS)
 
-byoc-setup:    ## BYOC (milestone 2): Iceberg + Glue, Redpanda SQL, SASL user + ACLs, schemas, Iceberg topics, SQL tables
+byoc-setup:    ## BYOC (milestone 2): Iceberg + Glue, Redpanda SQL, SASL user + ACLs, schemas, Iceberg topics, SQL tables, Redpanda SQL service account
 	uv run scripts/byoc_setup.py $(ARGS)
 
 byoc-create-plan: ## what byoc-create would create, changes nothing

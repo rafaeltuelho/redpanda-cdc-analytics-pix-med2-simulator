@@ -19,8 +19,12 @@ Steps, in order (each one is safe to re-run):
   schemas    register the Avro value schemas (<topic>-value) in Schema Registry.
   topics     create pix_ledger and med_events with Iceberg on (Data Plane API).
   sql        map each topic to a Redpanda SQL table in default_redpanda_catalog.
+  sqlauth    create a Cloud service account (med2-demo-sql-<cluster_id>) with role
+             med2-demo-sql (SQL: Manage) on this cluster only, and log in with it. The
+             engine then uses its client credentials, which don't expire like rpk's token.
 
-The password and the cluster endpoints are written back to .env.
+The passwords, the service account's client ID and secret, and the cluster endpoints are
+written back to .env.
 
 Teardown (--teardown) deletes the cluster the rpk profile selects, then what it leaves
 behind, without the Cloud UI:
@@ -29,7 +33,8 @@ behind, without the Cloud UI:
      so Redpanda leaves them), then the Glue database if it is empty;
   3. the agent and VPC in your AWS account (`rpk cloud byoc aws destroy`);
   4. the cluster's network, unless another cluster uses it;
-  5. the resource group, only if it is CLUSTER_RESOURCE_GROUP (default med2-demo) and empty.
+  5. the cluster's Redpanda SQL service account, and role med2-demo-sql if nothing else uses it;
+  6. the resource group, only if it is CLUSTER_RESOURCE_GROUP (default med2-demo) and empty.
 It asks for the cluster name first, and picks up where it stopped if run again.
 --keep-cluster runs step 2 only.
 
@@ -83,7 +88,7 @@ import psycopg
 ROOT = Path(__file__).resolve().parent.parent
 CONTROL_PLANE = "https://api.redpanda.com"
 DEFAULT_SASL_USER = "med2-connect"  # when .env has no RP_SASL_USER
-STEPS = ["iceberg", "rpsql", "user", "acls", "schemas", "topics", "sql"]
+STEPS = ["iceberg", "rpsql", "user", "acls", "schemas", "topics", "sql", "sqlauth"]
 
 # Topic base name -> Avro schema file and Iceberg partition spec.
 TOPICS = {
@@ -770,6 +775,141 @@ def ensure_sql_tables(rpsql_url: str, token: str, topics: dict[str, dict], dry: 
                  "DESCRIBE REDPANDA CATALOG default_redpanda_catalog")
 
 
+# --------------------------------------------------------------------------- sqlauth
+#
+# The engine and `make sql` log in to Redpanda SQL with a Cloud service account (client
+# credentials), so a demo never stops because an `rpk cloud login` token expired. The
+# account gets SQL_ROLE, bound to this cluster only. SQL: Manage, not SQL: Access: an
+# Access user can't read a table until a Manage user GRANTs it, and the demo only reads.
+# Roles and service accounts are organization-wide, and the organization is shared, so
+# both carry the demo's name and teardown removes only those.
+
+SQL_ROLE = "med2-demo-sql"
+SQL_PERMISSIONS = ["dataplane_sql_manage", "dataplane_sql_access"]
+
+
+def sql_service_account_name(cluster_id: str) -> str:
+    return f"med2-demo-sql-{cluster_id}"
+
+
+def find_service_account(token: str, name: str) -> dict | None:
+    q = urllib.parse.urlencode({"filter.name": name})
+    return next((a for a in list_all(token, f"/v1/service-accounts?{q}", "service_accounts")
+                 if a.get("name") == name), None)
+
+
+def cluster_binding(token: str, account_id: str, cluster_id: str) -> dict | None:
+    q = urllib.parse.urlencode({"filter.role_name": SQL_ROLE,
+                                "filter.scope.resource_type": "SCOPE_RESOURCE_TYPE_CLUSTER",
+                                "filter.scope.resource_id": cluster_id})
+    return next((b for b in list_all(token, f"/v1/role-bindings?{q}", "role_bindings")
+                 if b.get("account_id") == account_id), None)
+
+
+def ensure_sql_service_account(info: dict, env: dict[str, str], rotate: bool, dry: bool) -> dict[str, str]:
+    """Returns the .env updates (RPSQL_CLIENT_ID / RPSQL_CLIENT_SECRET), empty if .env is kept."""
+    step("sqlauth")
+    token, cluster_id = info["token"], info["cluster_id"]
+    name = sql_service_account_name(cluster_id)
+    scope = {"resource_type": "SCOPE_RESOURCE_TYPE_CLUSTER", "resource_id": cluster_id}
+
+    roles = list_all(token, "/v1/roles", "roles")
+    role = next((r for r in roles if r.get("name") == SQL_ROLE), None)
+    if role and not set(SQL_PERMISSIONS) <= set(role.get("permissions", [])):
+        die(f"role {SQL_ROLE} exists without {', '.join(SQL_PERMISSIONS)}; fix it in Organization IAM > Roles")
+    account = find_service_account(token, name)
+    if dry:
+        plan(f"create role {SQL_ROLE} ({', '.join(SQL_PERMISSIONS)})" if not role else f"role {SQL_ROLE} exists")
+        plan(f"create service account {name}, bound to {SQL_ROLE} on this cluster" if not account
+             else f"service account {name} exists; check its {SQL_ROLE} binding")
+        plan("write RPSQL_CLIENT_ID and RPSQL_CLIENT_SECRET to .env, then log in to Redpanda SQL with them")
+        return {}
+
+    if not role:
+        http("POST", f"{CONTROL_PLANE}/v1/roles", token, {"role": {
+            "name": SQL_ROLE, "permissions": SQL_PERMISSIONS,
+            "description": "MED 2.0 demo: Redpanda SQL access for the demo's service accounts"}})
+        ok(f"created role {SQL_ROLE}")
+    else:
+        ok(f"role {SQL_ROLE} exists")
+
+    updates: dict[str, str] = {}
+    if not account:
+        account = http("POST", f"{CONTROL_PLANE}/v1/service-accounts", token, {"service_account": {
+            "name": name,
+            "description": f"MED 2.0 demo: the recovery engine's Redpanda SQL login on {info['name']}",
+            "role_bindings": [{"role_name": SQL_ROLE, "scope": scope}]}})["service_account"]
+        updates = account.get("auth0_client_credentials") or {}
+        ok(f"created service account {name}")
+    else:
+        creds = account.get("auth0_client_credentials") or {}
+        keep = (env.get("RPSQL_CLIENT_ID") == creds.get("client_id") and env.get("RPSQL_CLIENT_SECRET")
+                and not rotate)
+        if keep:
+            ok(f"service account {name} exists; keeping the secret in .env (--rotate-password to replace it)")
+        else:
+            account = http("GET", f"{CONTROL_PLANE}/v1/service-accounts/{account['id']}/rotate-secret",
+                           token)["service_account"]
+            updates = account.get("auth0_client_credentials") or {}
+            ok(f"service account {name} exists; rotated its secret")
+
+    if not cluster_binding(token, account["id"], cluster_id):
+        http("POST", f"{CONTROL_PLANE}/v1/role-bindings", token, {"role_binding": {
+            "account_id": account["id"], "role_name": SQL_ROLE, "scope": scope}})
+        ok(f"bound {name} to {SQL_ROLE} on this cluster")
+    else:
+        ok(f"{name} has {SQL_ROLE} on this cluster")
+
+    if updates and not (updates.get("client_id") and updates.get("client_secret")):
+        die(f"Redpanda Cloud returned no client credentials for {name}")
+    return {"RPSQL_CLIENT_ID": updates["client_id"], "RPSQL_CLIENT_SECRET": updates["client_secret"]} if updates else {}
+
+
+def check_sql_login(rpsql_url: str, client_id: str, client_secret: str, table: str,
+                    timeout_s: int = 180) -> None:
+    """Log in with the client credentials and read one table. Redpanda Cloud provisions the
+    SQL user on its next sync after the role binding, so the first tries can fail."""
+    host, _, port = rpsql_url.rpartition(":")
+    deadline, last = time.time() + timeout_s, None
+    while time.time() < deadline:
+        try:
+            with psycopg.connect(host=host, port=int(port or 5432), dbname="oxla", user=client_id,
+                                 password=client_secret, options="auth_method=client_secret",
+                                 sslmode="require", autocommit=True, connect_timeout=15) as conn:
+                who = conn.execute("SELECT current_user").fetchone()[0]
+                conn.execute(f"SELECT * FROM default_redpanda_catalog=>{table} LIMIT 0")
+                ok(f"logged in to Redpanda SQL as {who} and read {table}")
+                return
+        except psycopg.Error as e:
+            last = str(e).strip().splitlines()[-1]
+            print(f"   ...   waiting for Redpanda SQL to provision the service account ({last})")
+            time.sleep(15)
+    die(f"the service account could not log in to Redpanda SQL after {timeout_s} s: {last}")
+
+
+def delete_sql_service_account(token: str, cluster_id: str) -> None:
+    """Teardown: the cluster's service account, then SQL_ROLE once nothing is bound to it."""
+    step("service account")
+    name = sql_service_account_name(cluster_id)
+    account = find_service_account(token, name)
+    if account:
+        if b := cluster_binding(token, account["id"], cluster_id):
+            http("DELETE", f"{CONTROL_PLANE}/v1/role-bindings/{b['id']}", token)
+        http("DELETE", f"{CONTROL_PLANE}/v1/service-accounts/{account['id']}", token)
+        ok(f"deleted service account {name}")
+    else:
+        ok(f"no service account {name}")
+    q = urllib.parse.urlencode({"filter.role_name": SQL_ROLE})
+    role = next((r for r in list_all(token, "/v1/roles", "roles") if r.get("name") == SQL_ROLE), None)
+    if not role:
+        return
+    if left := list_all(token, f"/v1/role-bindings?{q}", "role_bindings"):
+        ok(f"keeping role {SQL_ROLE}: {len(left)} other binding(s) use it")
+    else:
+        http("DELETE", f"{CONTROL_PLANE}/v1/roles/{role['id']}", token)
+        ok(f"deleted role {SQL_ROLE}")
+
+
 # --------------------------------------------------------------------------- teardown
 #
 # Order, from https://docs.redpanda.com/cloud-data-platform/manage/api/cloud-byoc-controlplane-api/#delete-a-cluster
@@ -980,6 +1120,8 @@ def teardown(args, env: dict[str, str]) -> None:
         else:
             ok(f"cluster {target['name']} ({target['id']}) is already deleted")
         glue.plan()
+        plan(f"delete service account {sql_service_account_name(target['id'])} if it exists, "
+             f"and role {SQL_ROLE} if nothing else uses it")
         if c:
             plan(f"rpk cloud byoc aws destroy --redpanda-id={target['id']}   "
                  "(the agent and VPC in your AWS account; uses your AWS credentials)")
@@ -1053,6 +1195,8 @@ def teardown(args, env: dict[str, str]) -> None:
                     raise
                 ok(f"network {net['name']} is already deleted")
 
+        delete_sql_service_account(token, cid)
+
         rg = target["resource_group"]
         if rg and rg["name"] == demo_resource_group(env):
             step("resource group")
@@ -1066,7 +1210,7 @@ def teardown(args, env: dict[str, str]) -> None:
     except ApiError as e:
         die(str(e))
 
-    print("\nTeardown done. .env still holds the deleted cluster's endpoints and password; "
+    print("\nTeardown done. .env still holds the deleted cluster's endpoints, password and SQL client secret; "
           "`make byoc-create` replaces them. Stop the local stack with: make down")
 
 
@@ -1096,7 +1240,8 @@ def main() -> None:
     ap.add_argument("--partitions", type=int, default=3)
     ap.add_argument("--replicas", type=int, default=3)
     ap.add_argument("--rotate-password", action="store_true",
-                    help="give RP_SASL_USER a new password even if .env already has one")
+                    help="give RP_SASL_USER a new password and the SQL service account a new "
+                         "secret, even if .env already has them")
     ap.add_argument("--skip-checks", action="store_true",
                     help="continue when Iceberg/Glue/Redpanda SQL/topic-name checks fail")
     ap.add_argument("--dry-run", action="store_true", help="preflight and print the plan only")
@@ -1211,6 +1356,17 @@ def main() -> None:
             if not info["rpsql"].get("url"):
                 die("Redpanda SQL has no endpoint on this cluster; skip with --steps")
             ensure_sql_tables(info["rpsql"]["url"], token, topics, args.dry_run)
+        if "sqlauth" in steps:
+            if not info["rpsql"].get("url"):
+                die("Redpanda SQL has no endpoint on this cluster; skip with --steps")
+            creds = ensure_sql_service_account(info, env, args.rotate_password, args.dry_run)
+            if creds:
+                write_env(env_path, creds)
+                ok(f"updated {env_path.name}: {', '.join(sorted(creds))}")
+                env.update(creds)
+            if not args.dry_run:
+                check_sql_login(info["rpsql"]["url"], env["RPSQL_CLIENT_ID"], env["RPSQL_CLIENT_SECRET"],
+                                sql_ident(f"{prefix}pix_ledger"))
     except ApiError as e:
         die(str(e))
 

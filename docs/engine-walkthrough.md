@@ -633,4 +633,4 @@ The web console (`make ui`, milestone 4) runs the same stages from the browser, 
 | Numbers differ from 75% / 5% | Earlier runs moved money. `make scam` resets the mules; run it again rather than reusing an old scam |
 | A new run blocks about R$0 | An earlier recovery was blocked but never refunded, and its NIs still hold the mules' money. `make scam` doesn't release them. Run analysis and refund on that recovery, then start a new scam |
 | `run the trace step first` | The engine keeps cases in memory; restarting `make api` forgets them. Run `trace` again |
-| Redpanda SQL login fails | The rpk token expired: `rpk cloud login` |
+| Redpanda SQL login fails | Without `RPSQL_CLIENT_ID` in `.env`, the rpk token expired: `rpk cloud login`, or run `make byoc-setup ARGS="--steps sqlauth"` and restart `make api`. With it, check that the service account still exists |

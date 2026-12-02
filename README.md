@@ -153,10 +153,11 @@ With no `.env`, `make byoc-create` copies [.env.example](.env.example). If `.env
 | schemas | Registers the Avro schemas as `<topic>-value` | Schema Registry |
 | topics | `pix_ledger` and `med_events`: 3 partitions, 3 replicas, 1 h retention, `redpanda.iceberg.mode=value_schema_id_prefix`, 60 s Iceberg lag, Iceberg partitioned by day | Data Plane API `/v1/topics` |
 | sql | `CREATE TABLE default_redpanda_catalog=><topic>` for each topic | Redpanda SQL |
+| sqlauth | Creates role `med2-demo-sql` (SQL: Manage) and service account `med2-demo-sql-<cluster_id>`, bound to that role on this cluster only. Writes `RPSQL_CLIENT_ID` and `RPSQL_CLIENT_SECRET` to `.env`, then logs in with them and reads `pix_ledger`. The first login can take a minute while Redpanda Cloud provisions the SQL user | Control Plane API `/v1/roles`, `/v1/service-accounts`, `/v1/role-bindings`; Redpanda SQL |
 
 The iceberg step sets `iceberg_delete=false`, because Glue doesn't support Redpanda deleting its tables. After deleting a topic, delete its Glue table and S3 files yourself before you create the topic again.
 
-Each step is safe to re-run. Use `ARGS="--steps sql"` to run some steps only, and `ARGS=--rotate-password` to replace the user's password.
+Each step is safe to re-run. Use `ARGS="--steps sql"` to run some steps only, and `ARGS=--rotate-password` to replace the user's password and the service account's secret.
 
 Then point the pipelines at the cluster:
 
@@ -240,7 +241,7 @@ Verified on BYOC:
 | `POST /api/recoveries/{id}/run` | Every stage |
 | `GET /api/queries?since=N` | Every Redpanda SQL statement run so far, with latency and row count |
 
-The engine authenticates to Redpanda SQL with `rpk cloud auth token`. Set `RPSQL_CLIENT_ID` and `RPSQL_CLIENT_SECRET` to use a Cloud service account instead.
+The engine and `make sql` log in to Redpanda SQL with the service account in `RPSQL_CLIENT_ID` / `RPSQL_CLIENT_SECRET`, which the setup's sqlauth step creates. Without them they fall back to `rpk cloud auth token`, which expires after a few hours and stops the demo until you run `rpk cloud login`. Restart `make api` after the step writes them. The teardown deletes the service account, and the role once nothing else uses it.
 
 ## Milestone 4: the web console
 

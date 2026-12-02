@@ -354,6 +354,7 @@ Results are from the BYOC cluster on 25 Nov 2026 (Redpanda 26.2.7, Redpanda SQL 
 5. **Iceberg commit lag:** the cluster default is 60 s (`iceberg_target_lag_ms`), and the topics set it explicitly. After the backfill, S3 had 292 Parquet files under `iceberg/med2/`, one per topic partition per day.
 6. **Frontier filter:** string-concat `IN (...)`, multi-column `(ispb, account_id) IN (...)` and `OR` lists all work, at the same latency. The engine uses an `OR` list because each frontier account has its own `HopWindow`. Bound parameters (`%s`, `= ANY(%s)`) work too. A hand-written hop 1 that takes the window from a plain `WITH` (the root's credit time) and adds `INTERVAL '6 hours'` in the join condition also works, and returns the same rows as the engine's statement (30 Nov 2026). The chained `WITH` versions of hops 2 and 3 in the walkthrough's showcase haven't been run yet.
 7. **Pipeline control from the UI: open** (milestone 5).
+8. **Redpanda SQL login with a service account: works (checked 2 Dec 2026).** `POST /v1/service-accounts` with an inline role binding (role with `dataplane_sql_manage` and `dataplane_sql_access`, scope `SCOPE_RESOURCE_TYPE_CLUSTER` on the demo's cluster) returns the client ID and secret once. `auth_method=client_secret` then logs in as `<id>@iam.serviceaccount.redpanda.com` and reads `pix_ledger`. The first login failed with `authentication failed` for about 15 s, until Redpanda Cloud provisioned the SQL user. The `rpk cloud auth token` login it replaces expires after a few hours, which stopped one rehearsal mid-recovery.
 
 ## 11. Later variants
 
@@ -478,6 +479,7 @@ The 7 days is the analysis window; the refund stage follows it.
 | **Redpanda SQL** | PostgreSQL-compatible, read-only OLAP (online analytical processing) engine in Redpanda BYOC that queries topics and their Iceberg history in one statement. |
 | **BYOC** | Bring Your Own Cloud: Redpanda Cloud running inside the customer's AWS or GCP (Google Cloud Platform) account. |
 | **OLAP** | Online analytical processing: engines tuned for scans and aggregations. |
+| **Service account / client credentials** | A Redpanda Cloud identity for programs rather than people. It logs in with a client ID and secret (the OAuth client-credentials flow), which don't expire the way an `rpk cloud login` token does. The engine uses one for Redpanda SQL. |
 | **pg wire** | The PostgreSQL wire protocol; any Postgres client (`psql`, `psycopg`, JDBC: Java Database Connectivity) can talk to Redpanda SQL. |
 | **CTE / recursive CTE** | Common Table Expression (`WITH …`). Redpanda SQL docs describe only non-recursive, inlined CTEs; `WITH RECURSIVE` support is still to be tested on a live cluster (§10). The trace runs one query per hop either way. |
 | **BFS** | Breadth-first search: expanding the graph one hop at a time. |
