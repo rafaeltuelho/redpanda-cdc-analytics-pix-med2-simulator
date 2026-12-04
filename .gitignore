@@ -9,3 +9,4 @@ __pycache__/
 .venv/
 .redpanda-agent/
 .stack-target
+.claude/settings.local.json
