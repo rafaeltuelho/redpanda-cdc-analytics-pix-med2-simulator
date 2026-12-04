@@ -24,22 +24,32 @@ It takes about 15 minutes with the Redpanda SQL detour, or 10 without it. For wh
 5. **Athena (optional):** open the Athena query editor in the AWS console, in the cluster's region, with a workgroup that has a query results location. Select the `AwsDataCatalog` data source and the cluster's Iceberg namespace as the database (`ICEBERG_NAMESPACE`, `med2` here).
 6. **Dry run:** play the whole flow once. Each run leaves an NI (infraction notification) behind as a prior MED mark, so it never hurts the story. Restarting the API forgets the open case but not the data.
 
-**Keys:** → or Space for the next step, `F` the data-flow drawer, `Q` the SQL inspector, `C` the CDC event ticker (hidden at first), `A` the Architecture tab, `P` its Components panel (hidden at first; on that tab the **Components** button takes the place of **Flow**).
+**Keys:** → or Space for the next step, `B` the App panel (Ana's app and the bank analysts; hidden at first), `F` the data-flow drawer, `Q` the SQL inspector, `C` the CDC event ticker (hidden at first), `A` the Architecture tab, `P` its Components panel (hidden at first; on that tab the **Components** button takes the place of **Flow**).
 
 **The numbers to land:** Ana loses R$5,000. MED 2.0 recovers **R$3,750 (75%)**; MED 1.0 would have stopped at the first account with **R$250 (5%)**. If Cerrado rejects its NI, the recovery drops to **R$1,750 (35%)**.
 
 ---
-
 ## Step 1 · A normal day
+
+**Opening**
+> What you see in this screen is just dashboard that simulates the whole system with a scammed transaction flow (played step-by-step). It's not a real Application!
+>
+> Here you can see the middle panel showing:
+> * three banks with its own accounts (the little dots in each lane) transacting money transfers and payments in real time, as you see this flashy arcs fading every 2 secs.
+> * every PIX transaction flows into the Central Bank settlement system. Here in our demo we use Redpanda Connect CDC which listen to every change in the Bank's transactional Database. 
+>
+>  -> open the CDC panel and the Architecture view
+
 
 **Do**
 - Click the **traffic** chip in the header so it reads **traffic on**. The simulator sends about 2 Pix transfers per second between the three banks.
+- Press `B` to show the App panel on the left: Ana's app, and the bank analysts' tab. Keep it open for the rest of the story; the steps below use its buttons.
 - Press `C` to show the CDC ticker. It scrolls, so you can go back to an earlier record.
 - Press `A` for the Architecture tab, let the particles run for a few seconds, then press `A` again to come back. The shaded areas show who runs what: the ledgers and Connect pipelines are each bank's own infrastructure, and the topics, Iceberg and Redpanda SQL play the shared layer that BCB (Banco Central do Brasil) runs: DICT (Diretório de Identificadores de Contas Transacionais, the account directory that hosts MED) and SPI (Sistema de Pagamentos Instantâneos, the Pix settlement system). Press `P` there if you want the component cards beside the diagram.
 
 **Watch for**
 - CDC (change data capture) records scrolling in the ticker at the bottom, and the **CDC events / s** counter.
-- Faint arcs in the money trail, one per transfer. Most cross from one bank's lane to another's; a transfer between two accounts of the same bank stays inside its lane.
+- Faint arcs in the money trail, one per transfer. 
 - Ana's phone on the left: her balance and latest entries, read from Redpanda SQL. Below them, a sponsored post from "Loja EletroTop" offers a phone for R$5.000, half price: the bait. After a full run it reads R$11.230: each scam first resets her to R$12.480, she pays R$5.000 and gets R$3.750 back.
 
 **Say**
@@ -48,6 +58,17 @@ It takes about 15 minutes with the Redpanda SQL detour, or 10 without it. For wh
 ### Detour: one query over live data and history
 
 Switch to the psql window and run:
+
+```sql
+-- Latest PIX transactions 
+SELECT * 
+FROM default_redpanda_catalog=>pix_ledger
+WHERE entry_type = 'PIX'
+  AND occurred_at >= NOW() - INTERVAL '1 day'
+ORDER BY occurred_at DESC;
+```
+
+If the traffic badge is on you should see bridge data from live topics and Iceberg tables
 
 ```sql
 -- Ana's balance, derived from every ledger row she has, the way her phone shows it:
@@ -141,7 +162,7 @@ Don't name a column `day`: it's a reserved word in Redpanda SQL.
 
 ## Step 3 · Instauração (opening the case)
 
-**Do:** click **Report a scam (MED)** in Ana's app (or press →). The button wakes up once the scam has finished. The console waits until the recovery comes back through CDC, usually a few seconds.
+**Do:** click **Report a scam (MED)** in Ana's app (or press →). The button wakes up once the scam has finished. The console waits until the recovery comes back through CDC, usually a few seconds. The SQL inspector opens by itself with the engine's first query of the run; close it with `Q` if you want the room, and it stays closed until the next run. While it is open, scroll the money trail sideways (mouse wheel or trackpad) to see the accounts under it.
 
 **Watch for:** the phone switches to **Funds recovery opened** with a `REC-…` ID, the same ID appears in the scoreboard's header (one click selects it, ready to copy into a query), the stage tracker lights up **Opening** (Instauração), and the scoreboard shows **contested R$5.000**.
 
@@ -154,7 +175,7 @@ Don't name a column `day`: it's a reserved word in Redpanda SQL.
 
 **Do**
 - Press →. The trail draws hop by hop.
-- Press `Q` to open the SQL inspector: one query per hop, each with its latency.
+- In the SQL inspector (press `Q` if you closed it): one query per hop, each with its latency.
 - *Optional:* click **copy** on a hop's card and paste it into the psql window. It returns the same rows the console drew.
 - *Optional:* set **MaxHops** to 1 and click **Re-run trace with these parameters**. The trace stops after M1's three transfers. Set it back to 5 and re-run.
 

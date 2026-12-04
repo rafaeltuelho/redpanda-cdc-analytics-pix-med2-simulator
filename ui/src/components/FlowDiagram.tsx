@@ -78,9 +78,20 @@ export function FlowDiagram({ big, hot, writeBack, retention }: { big?: boolean;
       const [x, y] = P[id]
       const g = el('g', { class: 'fbox' }, svg)
       const r = el('rect', { x: x - w / 2, y: y - h / 2, width: w, height: h, rx: 9 }, g)
-      el('text', { x, y: sub ? y - 3 : y + 4 }, g).textContent = label
-      if (sub) el('text', { x, y: y + (h > 50 ? 15 : 10), class: 'sub' }, g).textContent = sub
+      const db = big && id.startsWith('pg_')   // the big view's bank ledgers get a database icon
+      const tx = db ? x + 12 : x
+      el('text', { x: tx, y: sub ? y - 3 : y + 4 }, g).textContent = label
+      if (sub) el('text', { x: tx, y: y + (h > 50 ? 15 : 10), class: 'sub' }, g).textContent = sub
       if (id.startsWith('pg_')) (r as SVGElement).style.stroke = BANKS[id.slice(3) as BankCode].hex + '99'
+      if (db) {
+        // A cylinder: top ellipse, sides with two bands, 18 wide and 24 tall.
+        const cx = x - w / 2 + 22, top = y - 12, rx = 9, ry = 3.2, hgt = 24
+        const ic = el('g', { class: 'dbicon' }, g) as SVGElement
+        ic.style.stroke = BANKS[id.slice(3) as BankCode].hex
+        el('ellipse', { cx, cy: top, rx, ry }, ic)
+        el('path', { d: `M${cx - rx},${top} V${top + hgt} A${rx},${ry} 0 0 0 ${cx + rx},${top + hgt} V${top}` }, ic)
+        for (const k of [1, 2]) el('path', { d: `M${cx - rx},${top + k * hgt / 3} A${rx},${ry} 0 0 0 ${cx + rx},${top + k * hgt / 3}` }, ic)
+      }
       G[id] = g
     }
     const layer = el('g', {}, svg) as SVGGElement

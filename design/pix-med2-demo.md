@@ -280,9 +280,9 @@ The engine reproduces these numbers on the BYOC cluster (milestone 3): R$3,750 r
 Dark operations-console look, presenter-friendly, two tabs. See the mockup (keys: → / ← steps, `F` flow drawer, `Q` SQL drawer, `A` architecture tab).
 
 **Recovery tab** (the story)
-- **Header:** recovery ID, stage tracker (Instauração → Conclusão), Recovery / Architecture tabs, Flow and SQL drawer toggles, step controls.
+- **Header:** recovery ID, stage tracker (Instauração → Conclusão), Recovery / Architecture tabs, Flow and SQL drawer toggles, step controls. The SQL drawer opens by itself on the engine's first query of each run. While it is open, the money trail keeps its size and scrolls sideways (mouse wheel or trackpad) to show the part under the drawer.
 - **Money trail (the hero):** three swimlanes, one per institution. Accounts as nodes, transfers as edges. The scripted mules carry their M1–M4 labels from §5.2. Red = tainted, dashed = in flight, dotted grey = not prioritized, cyan = blocked (confirmed via CDC), green = refunded. History badges on nodes. A "last query" chip (title and latency) keeps SQL visible when the drawer is closed; click it to open the drawer.
-- **Participants column (left):** switches automatically with the story, or by hand.
+- **Participants column (left):** hidden when the console opens, so the money trail has the room; the **App** button or `B` shows it. It switches automatically with the story, or by hand.
   - *Victim · Aurora app:* phone screen. Home → Pix sent → report the scam → recovery tracker (blocked so far) → incoming MED refunds. On the home screen the scammer's sponsored post sits in her feed; in the live console its **Buy with Pix** button runs the scam, and the app's **Report a scam (MED)** button opens the recovery once the scam has played.
   - *Bank analysts:* MED back-office for each bank, with its NI inbox (RECEIVED → BLOCKED → AGREED / DISAGREED → REFUNDED). During Análise, Cerrado's NI has a "Reject instead" button that re-runs the step and shows the connected-branch rule.
 - **Drawers (toggle):** left = compact data flow with live particles; right = Redpanda SQL query inspector with the trace parameters and every statement, latency, rows and live/Iceberg source. Each statement has a copy button, with its parameters filled in, so the presenter can run it in psql.

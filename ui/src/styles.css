@@ -50,6 +50,8 @@ button{white-space:nowrap}
 /* recovery view */
 #view-rec{display:grid;grid-template-rows:1fr 180px;gap:10px;padding:10px;min-height:0}
 .recmain{display:grid;grid-template-columns:320px 1fr;gap:10px;min-height:0;position:relative}
+.recmain.app-off{grid-template-columns:minmax(0,1fr)}
+.recmain.app-off .pcol{display:none}
 .recfoot{display:grid;grid-template-columns:1fr 520px;gap:10px;min-height:0}
 
 /* drawers */
@@ -64,6 +66,8 @@ svg.flow{width:100%;height:100%;display:block}
 .fbox rect{fill:var(--panel2);stroke:var(--line2);transition:.3s}
 .fbox text{fill:var(--muted);font:600 10px Inter;text-anchor:middle}
 .fbox .sub{font:400 9px var(--mono);fill:var(--dim)}
+.fbox .dbicon *{fill:none;stroke-width:1.6;stroke-linecap:round}
+.fbox .dbicon ellipse{fill:var(--panel)}
 .big .fbox text{font-size:14px}
 .big .fbox .sub{font-size:10.5px}
 .fbox.hot rect{stroke:var(--ni);filter:drop-shadow(0 0 7px #22d3ee88)}
@@ -152,6 +156,9 @@ button.bigbtn:disabled{opacity:.45;cursor:default}
 
 /* graph */
 #graph{width:100%;height:100%;display:block}
+/* When the SQL drawer covers the right edge, the graph keeps its size and the panel scrolls sideways to show what's under it. */
+.gscroll{flex:1;min-height:0;overflow:auto hidden;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+.gin{height:100%;box-sizing:border-box;width:calc(100% + var(--cover,0px));padding-right:var(--cover,0px)}
 .lane rect{fill:#0c121e}
 .lane text{font:600 12px Inter;letter-spacing:.04em}
 .lane .isp{font:400 10.5px var(--mono);fill:var(--dim)}

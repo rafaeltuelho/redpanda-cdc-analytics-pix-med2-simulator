@@ -18,15 +18,31 @@ interface Props {
   lastQuery: QueryRecord | null
   hopLabel: string
   onOpenSql: () => void
+  /** Width in px of a drawer covering the panel's right edge; the graph gains that much room to scroll into view. */
+  coverRight?: number
 }
 
 interface NodeView { cls: string[]; status: string; tag: string; badges: [string, string][]; tip: string }
 
-export function MoneyTrail({ graph, kase, reveal, decided, lastQuery, hopLabel, onOpenSql }: Props) {
+export function MoneyTrail({ graph, kase, reveal, decided, lastQuery, hopLabel, onOpenSql, coverRight = 0 }: Props) {
   const { t, et, num } = useI18n()
   const edgeRefs = useRef(new Map<string, SVGPathElement>())
   const layer = useRef<SVGGElement>(null)
   const noise = useRef<SVGGElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+
+  // The panel only scrolls sideways, so a plain mouse wheel scrolls it sideways too.
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return
+      e.preventDefault()
+      el.scrollLeft += e.deltaY
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
 
   const scores = useMemo(() => new Map((kase?.scores ?? []).map(s => [s.account_id, s])), [kase])
   const nisOrdered = useMemo(() => [...(kase?.nis ?? [])].sort((a, b) => a.priority - b.priority), [kase])
@@ -178,6 +194,8 @@ export function MoneyTrail({ graph, kase, reveal, decided, lastQuery, hopLabel, 
         </span>
         <span className="chip">{hopLabel}</span>
       </div>
+      <div className="gscroll" ref={scroller}>
+      <div className="gin" style={{ '--cover': coverRight + 'px' } as React.CSSProperties}>
       <svg id="graph" viewBox={`0 0 ${VIEW_W} ${graph.height}`} preserveAspectRatio="xMidYMid meet">
         {graph.lanes.map((l, i) => (
           <g className="lane" key={l.bank.code}>
@@ -215,6 +233,8 @@ export function MoneyTrail({ graph, kase, reveal, decided, lastQuery, hopLabel, 
         })}</g>
         <g ref={layer} />
       </svg>
+      </div>
+      </div>
       <div className="legend">
         <span><i style={{ borderColor: '#46557a' }} />{t.legend.pix}</span>
         <span><i style={{ borderColor: 'var(--taint)' }} />{t.legend.traced}</span>

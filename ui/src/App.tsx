@@ -55,6 +55,7 @@ export function App() {
   const [pview, setPview] = useState<PView>('victim')
   const [flowOpen, setFlowOpen] = useState(false)
   const [sqlOpen, setSqlOpen] = useState(false)
+  const [appOpen, setAppOpen] = useState(false)   // the victim's app / bank analysts column, hidden until shown
   const [cdcOpen, setCdcOpen] = useState(false)   // the CDC ticker, hidden until the presenter asks for it
   const [compsOpen, setCompsOpen] = useState(false) // the architecture tab's Components panel, hidden too
   const [traffic, setTraffic] = useState(false)
@@ -96,7 +97,10 @@ export function App() {
         cdcBus.emit(e)
         if (e.table === 'infraction_reports' || e.entry_type === 'MED_REFUND') writeBackBus.emit(bankByIspb(e.ispb).code)
       },
-      query: q => setQueries(qs => (qs.some(x => x.seq === q.seq) ? qs : [...qs, q])),
+      query: q => {
+        setQueries(qs => (qs.some(x => x.seq === q.seq) ? qs : [...qs, q]))
+        if (q.seq === 1) setSqlOpen(true)   // the engine's first statement of a run opens the SQL panel once
+      },
       scam: h => setScam(s => (s ? { ...s, lines: s.lines.some(l => l.e2e === h.e2e) ? s.lines : [...s.lines, h], root: s.root ?? h.e2e } : s)),
       story: s => {
         if ('traffic' in s && s.traffic !== undefined) setTraffic(s.traffic)
@@ -233,6 +237,7 @@ export function App() {
       else if (k === 'f') setFlowOpen(o => !o)
       else if (k === 'q') setSqlOpen(o => !o)
       else if (k === 'c') setCdcOpen(o => !o)
+      else if (k === 'b') setAppOpen(o => !o)
       else if (k === 'p') setCompsOpen(o => !o)
       else if (k === 'a') setView(v => (v === 'arch' ? 'rec' : 'arch'))
     }
@@ -292,6 +297,7 @@ export function App() {
           <button className={'chip traffic' + (traffic ? ' on' : '')} title={t.trafficTitle} aria-pressed={traffic}
             onClick={() => api.traffic(!traffic).then(s => setTraffic(s.traffic)).catch(e => setError(e.message))}>
             {t.traffic(traffic)}</button>
+          <button className={appOpen ? 'on' : ''} style={{ visibility: view === 'rec' ? 'visible' : 'hidden' }} title={t.appTitle} aria-pressed={appOpen} onClick={() => setAppOpen(o => !o)}>{t.app}</button>
           {view === 'rec'
             ? <button className={flowOpen ? 'on' : ''} title={t.flowTitle} onClick={() => setFlowOpen(o => !o)}>{t.flow}</button>
             : <button className={compsOpen ? 'on' : ''} title={t.compsTitle} aria-pressed={compsOpen} onClick={() => setCompsOpen(o => !o)}>{t.components}</button>}
@@ -314,7 +320,7 @@ export function App() {
       </div>
 
       <div id="view-rec" className={(view === 'rec' ? '' : 'hidden-view') + (cdcOpen ? '' : ' cdc-off')}>
-        <div className="recmain">
+        <div className={'recmain' + (appOpen ? '' : ' app-off')}>
           <section className="panel pcol">
             <div className="seg">
               <button className={pview === 'victim' ? 'sel' : ''} onClick={() => setPview('victim')}>{t.victimTab}</button>
@@ -334,7 +340,7 @@ export function App() {
             </div>
           </section>
 
-          <MoneyTrail graph={graph} kase={kase} reveal={reveal} decided={decided} lastQuery={lastQuery} hopLabel={hopText(t, hopLabel)} onOpenSql={() => setSqlOpen(true)} />
+          <MoneyTrail graph={graph} kase={kase} reveal={reveal} decided={decided} lastQuery={lastQuery} hopLabel={hopText(t, hopLabel)} onOpenSql={() => setSqlOpen(true)} coverRight={sqlOpen ? 430 : 0} />
 
           <section className={'panel drawer left' + (flowOpen ? ' open' : '')}>
             <div className="ph">{t.dataFlow}<span className="chip">{t.coordinatorView}</span><button className="x" onClick={() => setFlowOpen(false)}>✕</button></div>
