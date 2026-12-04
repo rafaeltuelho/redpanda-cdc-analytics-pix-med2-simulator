@@ -77,5 +77,5 @@ When the code and the design doc disagree, fix one of them in the same change. D
 
 ## Git
 
-- Commit and push only when asked. The remote is `origin`, a private GitHub repository (`rafaeltuelho/redpanda-cdc-to-analytics`).
+- Commit and push only when asked. The remote is `origin`, a public GitHub repository (`rafaeltuelho/redpanda-cdc-analytics-pix-med2-simulator`). Since it is public, keep internal details (accounts, prospects, endpoints, IDs) out of commits.
 - Commit messages: a short imperative subject, then a body saying what changed and why.
