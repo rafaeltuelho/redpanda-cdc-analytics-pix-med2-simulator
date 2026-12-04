@@ -73,7 +73,11 @@ class RedpandaSQL:
     def _auth(self) -> dict:
         host, _, port = self.s.rpsql_url.rpartition(":")
         base = dict(host=host, port=int(port or 5432), dbname="oxla", sslmode="require",
-                    autocommit=True, connect_timeout=15, row_factory=dict_row)
+                    autocommit=True, connect_timeout=15, row_factory=dict_row,
+                    # A connection dropped silently (laptop sleep, Wi-Fi change, NAT timeout) would
+                    # leave a query waiting forever and freeze the CDC ticker. TCP keepalives turn
+                    # it into an OperationalError within about a minute, and query() reconnects.
+                    keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3)
         if self.s.rpsql_client_id:
             return base | dict(user=self.s.rpsql_client_id, password=self.s.rpsql_client_secret,
                                options="auth_method=client_secret")
